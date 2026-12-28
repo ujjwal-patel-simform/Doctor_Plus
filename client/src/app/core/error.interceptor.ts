@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
-import { SESSION_URL } from './api.service';
+import { SESSION_URL, SHOWN_BY_CALLER } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
 /** Not being signed in, and a refused sign-in, are shown by the login page. */
@@ -21,7 +21,7 @@ export const errorInterceptor: HttpInterceptorFn = (request, next) => {
       if (error.status === 401 && request.url !== SESSION_URL) {
         void router.navigateByUrl('/login');
       }
-      if (!QUIET.has(codeOf(error))) {
+      if (!QUIET.has(codeOf(error)) && !request.context.get(SHOWN_BY_CALLER)) {
         notice.show(messageFor(error));
       }
       return throwError(() => error);
@@ -29,7 +29,7 @@ export const errorInterceptor: HttpInterceptorFn = (request, next) => {
   );
 };
 
-function messageFor(error: HttpErrorResponse): string {
+export function messageFor(error: HttpErrorResponse): string {
   if (error.status === 0) return 'Cannot reach the server. Check your connection.';
   const fromApi = apiError(error)?.message;
   return typeof fromApi === 'string' ? fromApi : 'The server had a problem. Try again.';

@@ -375,3 +375,222 @@ describe('PUT /api/roles/:roleId/rights/:module', () => {
     expect((await sessionOf(await appOn(dir), 'manager')).rights.receipts).toEqual([]);
   });
 });
+
+describe('POST /api/roles', () => {
+  async function setUp() {
+    const dir = await tempDir();
+    const app = await appOn(dir);
+    const { agent } = await signedIn(app, 'admin');
+    const add = (name: unknown) => agent.post('/api/roles').send({ name });
+    return { dir, app, agent, add };
+  }
+
+  const NO_RIGHTS = Object.fromEntries(Object.keys(ADMIN_RIGHTS).map((area) => [area, []]));
+
+  it('adds a Role with a trimmed name and nothing ticked, which survives a restart', async () => {
+    const { dir, add } = await setUp();
+
+    const response = await add('  Nurse  ');
+
+    const nurse = {
+      id: expect.any(String),
+      builtIn: null,
+      name: 'Nurse',
+      deleted: false,
+      rights: NO_RIGHTS,
+    };
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual(nurse);
+    expect((await rolesOf(await appOn(dir)))[3]).toEqual(nurse);
+  });
+
+  it.each(['', '   ', 'x'.repeat(51), 7, undefined])('refuses the name %j', async (name) => {
+    const { app, add } = await setUp();
+
+    const response = await add(name);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('invalid_request');
+    expect(await rolesOf(app)).toHaveLength(3);
+  });
+
+  it('says what is wrong with an empty name', async () => {
+    const { add } = await setUp();
+
+    const response = await add(' ');
+
+    expect(response.body.error.details[0].message).toBe('Enter a Role name.');
+  });
+
+  it.each(['Manager', ' mANAGER '])('refuses %j, a name already used', async (name) => {
+    const { app, add } = await setUp();
+
+    const response = await add(name);
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'name_taken',
+      message: 'That name is already used by a Role.',
+    });
+    expect(await rolesOf(app)).toHaveLength(3);
+  });
+
+  it('counts the names of deleted Roles as used', async () => {
+    const { dir, add } = await setUp();
+    await add('Nurse');
+    await edit(dir, 'roles', (role) => ({ ...role, deleted: role['name'] === 'Nurse' }));
+
+    expect((await add('nurse')).body.error.code).toBe('name_taken');
+  });
+
+  it('adds only one of two Roles with the same name sent together', async () => {
+    const { add } = await setUp();
+
+    const statuses = (await Promise.all([add('Nurse'), add('nurse')])).map((r) => r.status);
+
+    expect(statuses.sort()).toEqual([201, 409]);
+  });
+
+  it('gives a new Role named "Doctor" no prescription writing', async () => {
+    const { dir, app, agent, add } = await setUp();
+    await edit(dir, 'roles', (role) =>
+      role['builtIn'] === 'doctor' ? { ...role, name: 'Consultant' } : role,
+    );
+
+    const { body } = await add('Doctor');
+    const response = await agent
+      .put(`/api/roles/${body.id}/rights/prescriptions`)
+      .send({ actions: ['view', 'add'] });
+
+    expect(response.body.error.code).toBe('prescriptions_doctor_only');
+    expect((await sessionOf(app, 'meera')).rights.prescriptions).toEqual(ALL);
+  });
+
+  it('needs a session', async () => {
+    const { app } = await setUp();
+
+    const response = await request(app).post('/api/roles').send({ name: 'Nurse' });
+
+    expect(response.status).toBe(401);
+  });
+
+  it.each(['manager', 'meera'])('refuses %s', async (username) => {
+    const { app } = await setUp();
+    const { agent } = await signedIn(app, username);
+
+    const response = await agent.post('/api/roles').send({ name: 'Nurse' });
+
+    expect(response.status).toBe(403);
+    expect(await rolesOf(app)).toHaveLength(3);
+  });
+});
+
+describe('PATCH /api/roles/:roleId', () => {
+  async function setUp() {
+    const dir = await tempDir();
+    const app = await appOn(dir);
+    const { agent } = await signedIn(app, 'admin');
+    const roles = (await agent.get('/api/roles')).body.roles as { id: string; builtIn: string }[];
+    const idOf = (builtIn: string) => roles.find((role) => role.builtIn === builtIn)!.id;
+    const rename = (builtIn: string, name: string) =>
+      agent.patch(`/api/roles/${idOf(builtIn)}`).send({ name });
+    return { dir, app, agent, idOf, rename };
+  }
+
+  it('renames a Role, keeping its rights, and answers with it', async () => {
+    const { app, idOf, rename } = await setUp();
+
+    const response = await rename('manager', ' Front desk ');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      id: idOf('manager'),
+      builtIn: 'manager',
+      name: 'Front desk',
+      deleted: false,
+      rights: MANAGER_RIGHTS,
+    });
+    expect((await sessionOf(app, 'manager')).role.name).toBe('Front desk');
+  });
+
+  it('lets a Role keep its own name with other capitals', async () => {
+    const { rename } = await setUp();
+
+    expect((await rename('manager', 'MANAGER')).body.name).toBe('MANAGER');
+  });
+
+  it('refuses a name another Role uses', async () => {
+    const { app, rename } = await setUp();
+
+    const response = await rename('manager', 'doctor');
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('name_taken');
+    expect((await sessionOf(app, 'manager')).role.name).toBe('Manager');
+  });
+
+  it('refuses an empty name', async () => {
+    const { rename } = await setUp();
+
+    expect((await rename('manager', '  ')).status).toBe(400);
+  });
+
+  it('refuses to rename Admin', async () => {
+    const { app, rename } = await setUp();
+
+    const response = await rename('admin', 'Owner');
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('admin_name_fixed');
+    expect((await sessionOf(app, 'admin')).role.name).toBe('Admin');
+  });
+
+  it('answers 404 for a Role that does not exist or is deleted', async () => {
+    const { dir, agent, rename } = await setUp();
+
+    const unknown = await agent.patch('/api/roles/nobody').send({ name: 'Nurse' });
+    await edit(dir, 'roles', (role) => ({ ...role, deleted: role['builtIn'] === 'manager' }));
+    const deleted = await rename('manager', 'Nurse');
+
+    for (const response of [unknown, deleted]) {
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('not_found');
+    }
+  });
+
+  it('leaves a renamed Doctor writing prescriptions, and is not undone at a restart', async () => {
+    const { dir, rename } = await setUp();
+
+    await rename('doctor', 'Consultant');
+    const app = await appOn(dir);
+
+    expect((await rolesOf(app)).map((role) => role['name'])).toEqual([
+      'Admin',
+      'Consultant',
+      'Manager',
+    ]);
+    const session = await sessionOf(app, 'meera');
+    expect(session.role.name).toBe('Consultant');
+    expect(session.rights).toEqual(DOCTOR_RIGHTS);
+  });
+
+  it('needs a session', async () => {
+    const { app, idOf } = await setUp();
+
+    const response = await request(app)
+      .patch(`/api/roles/${idOf('manager')}`)
+      .send({ name: 'Nurse' });
+
+    expect(response.status).toBe(401);
+  });
+
+  it.each(['manager', 'meera'])('refuses %s', async (username) => {
+    const { app, idOf } = await setUp();
+    const { agent } = await signedIn(app, username);
+
+    const response = await agent.patch(`/api/roles/${idOf('manager')}`).send({ name: 'Nurse' });
+
+    expect(response.status).toBe(403);
+    expect((await sessionOf(app, 'manager')).role.name).toBe('Manager');
+  });
+});

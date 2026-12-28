@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpContextToken } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -45,6 +45,10 @@ export interface Health {
 
 export const SESSION_URL = '/api/session';
 
+/** Set on a request whose failure the page shows itself, so no pop-up is needed. */
+export const SHOWN_BY_CALLER = new HttpContextToken(() => false);
+const shownByCaller = () => ({ context: new HttpContext().set(SHOWN_BY_CALLER, true) });
+
 /** Every call to the API goes through here. */
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -61,6 +65,15 @@ export class ApiService {
 
   roles(): Observable<{ roles: Role[] }> {
     return this.http.get<{ roles: Role[] }>('/api/roles');
+  }
+
+  /** The new Role has nothing ticked. */
+  addRole(name: string): Observable<Role> {
+    return this.http.post<Role>('/api/roles', { name }, shownByCaller());
+  }
+
+  renameRole(roleId: string, name: string): Observable<Role> {
+    return this.http.patch<Role>(`/api/roles/${roleId}`, { name }, shownByCaller());
   }
 
   /** Replaces the four actions of one Role and Module. */

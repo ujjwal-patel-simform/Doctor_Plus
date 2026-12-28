@@ -11,6 +11,11 @@ h1 {
   gap: 6px;
   margin-bottom: 18px;
 
+  [role='tab'] {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
   [aria-selected='true'] {
     border-color: var(--act);
     background: var(--act);
@@ -20,6 +25,38 @@ h1 {
 
 p {
   max-width: 60ch;
+}
+
+// The field and its button share a line where there is room.
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 640px;
+  margin-bottom: 18px;
+
+  label,
+  .error {
+    flex-basis: 100%;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  input {
+    flex: 1 1 12rem;
+    min-height: t.$tap;
+    padding: 9px 12px;
+    border: 1px solid var(--input-line);
+    border-radius: t.$radius;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .error {
+    color: var(--hot);
+  }
 }
 
 table {
@@ -55,7 +92,7 @@ th:first-child {
   text-align: start;
 }
 
-input {
+input[type='checkbox'] {
   width: 20px;
   height: 20px;
   margin: 0;

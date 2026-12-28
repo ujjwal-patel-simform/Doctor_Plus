@@ -1,5 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, computed, inject, signal, viewChildren } from '@angular/core';
 import { ACTIONS, Action, ApiService, MODULES, Module, Role } from '../../core/api.service';
+import { messageFor } from '../../core/error.interceptor';
 
 const LABELS: Record<Module, string> = {
   dashboard: 'Dashboard',
@@ -14,6 +16,12 @@ const LABELS: Record<Module, string> = {
   'report-master': 'Report master',
 };
 
+/** A refused name says what is wrong with it in its first detail. */
+function reason(error: HttpErrorResponse): string {
+  const body = error.error as { error?: { details?: { message: string }[] } } | null;
+  return body?.error?.details?.[0]?.message ?? messageFor(error);
+}
+
 @Component({
   selector: 'app-roles',
   templateUrl: './roles.html',
@@ -27,10 +35,19 @@ export class Roles {
   private readonly chosen = signal<string | null>(null);
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
 
+  private saving = { add: false, rename: false };
+
+  protected readonly addError = signal<string | null>(null);
+  private readonly renameError = signal<{ roleId: string; message: string } | null>(null);
   protected readonly tabs = computed(() => this.roles().filter((role) => !role.deleted));
   protected readonly selected = computed(
     () => this.tabs().find((role) => role.id === this.chosen()) ?? this.tabs()[0],
   );
+  /** Why the open tab's Role was not renamed. */
+  protected readonly nameError = computed(() => {
+    const error = this.renameError();
+    return error && error.roleId === this.selected()?.id ? error.message : null;
+  });
   protected readonly modules = MODULES.map((id) => ({ id, label: LABELS[id] }));
   protected readonly actions = ACTIONS.map((id) => ({
     id,
@@ -97,6 +114,47 @@ export class Roles {
 
   protected select(role: Role): void {
     this.chosen.set(role.id);
+    this.renameError.set(null);
+  }
+
+  /** Adds a Role and opens its tab. */
+  protected add(event: Event, input: HTMLInputElement): void {
+    event.preventDefault();
+    if (this.saving.add) return;
+    this.saving.add = true;
+    this.addError.set(null);
+    this.api.addRole(input.value).subscribe({
+      next: (role) => {
+        this.saving.add = false;
+        input.value = '';
+        this.roles.update((roles) => [...roles, role]);
+        this.select(role);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.add = false;
+        this.addError.set(reason(error));
+      },
+    });
+  }
+
+  protected rename(event: Event, role: Role, input: HTMLInputElement): void {
+    event.preventDefault();
+    if (this.saving.rename) return;
+    this.saving.rename = true;
+    this.renameError.set(null);
+    this.api.renameRole(role.id, input.value).subscribe({
+      next: ({ name }) => {
+        this.saving.rename = false;
+        // Only the name: the answer's rights may be older than a tick's.
+        this.roles.update((roles) => roles.map((r) => (r.id === role.id ? { ...r, name } : r)));
+        // The binding leaves typed spaces in place when the name is unchanged.
+        if (this.selected()?.id === role.id) input.value = name;
+      },
+      error: (error: HttpErrorResponse) => {
+        this.saving.rename = false;
+        this.renameError.set({ roleId: role.id, message: reason(error) });
+      },
+    });
   }
 
   /** Arrow keys, Home and End move between tabs, and open the one they reach. */

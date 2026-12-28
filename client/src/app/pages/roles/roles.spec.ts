@@ -50,7 +50,9 @@ describe('Roles page', () => {
         for (const request of server.match('/api/session')) {
           request.flush(sessionWith({ roles: roleRights }));
         }
-        for (const request of server.match('/api/roles')) request.flush({ roles: ROLES });
+        for (const request of server.match({ method: 'GET', url: '/api/roles' })) {
+          request.flush({ roles: ROLES });
+        }
         for (const request of server.match('/api/health')) {
           request.flush({ status: 'ok', storage: 'ok' });
         }
@@ -72,7 +74,8 @@ describe('Roles page', () => {
     const box = (label: string) =>
       element.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
     const ticked = (module: string) => rows().find(([name]) => name === module)![1];
-    const saves = () => server.match((request) => request.method === 'PUT');
+    const matching = (method: string) => server.match((request) => request.method === method);
+    const saves = () => matching('PUT');
     /** The save the page is waiting on. There must be exactly one. */
     const save = async () => {
       let found: ReturnType<typeof saves> = [];
@@ -89,7 +92,7 @@ describe('Roles page', () => {
 
     return {
       ...{ router, element, all, shows, tabs, boxes, rows, links },
-      ...{ box, ticked, saves, save, openTab },
+      ...{ box, ticked, matching, saves, save, openTab },
     };
   }
 
@@ -329,5 +332,155 @@ describe('Roles page', () => {
 
     await app.openTab('Doctor');
     await app.shows(() => expect(unavailable()).toEqual([]));
+  });
+
+  const NURSE = { id: 'r5', builtIn: null, name: 'Ward nurse', deleted: false, rights: {} };
+
+  type Page = Awaited<ReturnType<typeof open>>;
+  const field = (app: Page, id: string) => app.element.querySelector<HTMLInputElement>(`#${id}`)!;
+
+  /** Types the name into the field and presses its form's button. */
+  function submit(app: Page, id: string, name: string) {
+    const input = field(app, id);
+    input.value = name;
+    input.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+  }
+
+  /** The one add or rename the page has sent. */
+  async function sent(app: Page, method: 'POST' | 'PATCH') {
+    let found: ReturnType<Page['matching']> = [];
+    await vi.waitFor(() => expect((found = app.matching(method))).toHaveLength(1));
+    return found[0]!;
+  }
+
+  const refuse = (request: Awaited<ReturnType<typeof sent>>, code: string, message: string) =>
+    request.flush({ error: { code, message } }, { status: 409, statusText: 'Conflict' });
+
+  /** The alert the field points to. */
+  const errorOf = (app: Page, id: string) => {
+    const describedBy = field(app, id).getAttribute('aria-describedby');
+    const message = describedBy ? app.element.querySelector(`#${describedBy}`) : null;
+    expect(message?.getAttribute('role') ?? 'alert').toBe('alert');
+    return message?.textContent?.trim() ?? null;
+  };
+
+  const tabNames = (app: Page) => app.tabs().map((tab) => tab.textContent!.trim());
+  const selectedTab = (app: Page) =>
+    app
+      .tabs()
+      .find((tab) => tab.getAttribute('aria-selected') === 'true')
+      ?.textContent?.trim();
+
+  it('adds a Role and opens its tab, with nothing ticked', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+    expect(field(app, 'new-role').labels![0]!.textContent!.trim()).toBe('New Role name');
+
+    submit(app, 'new-role', ' Ward nurse ');
+
+    const request = await sent(app, 'POST');
+    expect(request.request.url).toBe('/api/roles');
+    expect(request.request.body).toEqual({ name: ' Ward nurse ' });
+    request.flush(NURSE, { status: 201, statusText: 'Created' });
+    await app.shows(() => expect(selectedTab(app)).toBe('Ward nurse'));
+    expect(tabNames(app)).toEqual(['Admin', 'Doctor', 'Front desk', 'Ward nurse']);
+    expect(app.boxes()).toHaveLength(40);
+    expect(app.boxes().filter((box) => box.checked)).toHaveLength(0);
+    expect(field(app, 'new-role').value).toBe('');
+  });
+
+  it('shows why a Role was not added beside the field, and only there', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+
+    submit(app, 'new-role', 'doctor');
+    refuse(await sent(app, 'POST'), 'name_taken', 'That name is already used by a Role.');
+
+    await app.shows(() =>
+      expect(errorOf(app, 'new-role')).toBe('That name is already used by a Role.'),
+    );
+    expect(field(app, 'new-role').getAttribute('aria-invalid')).toBe('true');
+    expect(field(app, 'new-role').value).toBe('doctor');
+    expect(app.all('[role="alert"]')).toHaveLength(1);
+
+    submit(app, 'new-role', '');
+    (await sent(app, 'POST')).flush(
+      {
+        error: {
+          code: 'invalid_request',
+          message: 'Some details are not valid.',
+          details: [{ field: 'body.name', message: 'Enter a Role name.' }],
+        },
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    await app.shows(() => expect(errorOf(app, 'new-role')).toBe('Enter a Role name.'));
+  });
+
+  it('sends one Role when Add is pressed twice', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+
+    submit(app, 'new-role', 'Ward nurse');
+    submit(app, 'new-role', 'Ward nurse');
+
+    await sent(app, 'POST');
+    expect(app.matching('POST')).toHaveLength(0);
+  });
+
+  it('renames a Role, keeping its ticks', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+    expect(field(app, 'role-name').value).toBe('Front desk');
+    expect(field(app, 'role-name').labels![0]!.textContent!.trim()).toBe('Role name');
+
+    submit(app, 'role-name', 'Reception ');
+
+    const request = await sent(app, 'PATCH');
+    expect(request.request.url).toBe('/api/roles/r3');
+    expect(request.request.body).toEqual({ name: 'Reception ' });
+    request.flush({ ...ROLES[2], name: 'Reception' });
+    await app.shows(() => expect(selectedTab(app)).toBe('Reception'));
+    expect(tabNames(app)).toEqual(['Admin', 'Doctor', 'Reception']);
+    expect(field(app, 'role-name').value).toBe('Reception');
+    expect(app.ticked('Receipts')).toEqual(['View', 'Edit']);
+  });
+
+  it('shows why a Role was not renamed beside its field, until another tab opens', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+
+    submit(app, 'role-name', 'Doctor');
+    refuse(await sent(app, 'PATCH'), 'name_taken', 'That name is already used by a Role.');
+
+    await app.shows(() =>
+      expect(errorOf(app, 'role-name')).toBe('That name is already used by a Role.'),
+    );
+    expect(app.all('[role="alert"]')).toHaveLength(1);
+
+    await app.openTab('Doctor');
+    await app.shows(() => expect(field(app, 'role-name').value).toBe('Doctor'));
+    expect(errorOf(app, 'role-name')).toBeNull();
+  });
+
+  it('says beside the field that the server cannot be reached', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+
+    submit(app, 'role-name', 'Reception');
+    (await sent(app, 'PATCH')).error(new ProgressEvent('error'));
+
+    await app.shows(() =>
+      expect(errorOf(app, 'role-name')).toBe('Cannot reach the server. Check your connection.'),
+    );
+    expect(tabNames(app)).toEqual(['Admin', 'Doctor', 'Front desk']);
+  });
+
+  it('offers no rename on the Admin tab', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+
+    expect(field(app, 'role-name')).toBeNull();
   });
 });

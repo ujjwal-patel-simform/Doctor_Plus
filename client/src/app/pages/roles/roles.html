@@ -1,5 +1,20 @@
 <h1>Roles</h1>
 @if (selected(); as role) {
+<form class="name" (submit)="add($event, newRole)">
+  <label for="new-role">New Role name</label>
+  <input
+    #newRole
+    id="new-role"
+    maxlength="50"
+    autocomplete="off"
+    [attr.aria-invalid]="addError() ? 'true' : null"
+    [attr.aria-describedby]="addError() ? 'new-role-error' : null"
+  />
+  <button type="submit" class="btn">Add role</button>
+  @if (addError(); as message) {
+  <p id="new-role-error" class="error" role="alert">{{ message }}</p>
+  }
+</form>
 <div class="tabs" role="tablist" aria-label="Roles">
   @for (tab of tabs(); track tab.id; let i = $index) {
   <button
@@ -30,6 +45,22 @@
     records. These rights are fixed.
   </p>
   } @else {
+  <form class="name" (submit)="rename($event, role, roleName)">
+    <label for="role-name">Role name</label>
+    <input
+      #roleName
+      id="role-name"
+      maxlength="50"
+      autocomplete="off"
+      [value]="role.name"
+      [attr.aria-invalid]="nameError() ? 'true' : null"
+      [attr.aria-describedby]="nameError() ? 'role-name-error' : null"
+    />
+    <button type="submit" class="btn">Rename</button>
+    @if (nameError(); as message) {
+    <p id="role-name-error" class="error" role="alert">{{ message }}</p>
+    }
+  </form>
   <table>
     <thead>
       <tr>

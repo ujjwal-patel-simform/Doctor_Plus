@@ -1,4 +1,5 @@
 import type { BuiltIn, Ticks } from '../services/rights.js';
+import type { Entity } from './repository.js';
 import type { Store } from './json-store.js';
 
 export interface Role {
@@ -13,16 +14,31 @@ export const roleRepository = (store: Pick<Store<'roles'>, 'repository' | 'trans
   list: () => store.repository<Role>('roles').list(),
   get: (id: string) => store.repository<Role>('roles').get(id),
   /**
-   * Reads and changes a Role's ticks in one step. `change` returns the new ticks,
+   * Adds a Role in one step with reading the others. `create` returns the Role,
    * or a refusal, which is passed back and saves nothing.
    */
-  changeTicks: <Refusal extends string>(id: string, change: (role: Role) => Ticks | Refusal) =>
+  add: <Refusal extends string>(create: (all: Entity<Role>[]) => Role | Refusal) =>
     store.transaction(async (tx) => {
       const repository = tx.repository<Role>('roles');
-      const role = await repository.get(id);
+      const result = create(await repository.list());
+      return typeof result === 'string' ? result : repository.add(result);
+    }),
+  /**
+   * Reads and changes a Role in one step. `change` returns the fields to save,
+   * or a refusal, which is passed back and saves nothing. Undefined when there
+   * is no such Role, or it is deleted.
+   */
+  change: <Refusal extends string>(
+    id: string,
+    change: (role: Entity<Role>, all: Entity<Role>[]) => Partial<Role> | Refusal,
+  ) =>
+    store.transaction(async (tx) => {
+      const repository = tx.repository<Role>('roles');
+      const all = await repository.list();
+      const role = all.find((r) => r.id === id);
       if (!role || role.deleted) return undefined;
-      const result = change(role);
-      return typeof result === 'string' ? result : repository.update(id, { ticks: result });
+      const result = change(role, all);
+      return typeof result === 'string' ? result : repository.update(id, result);
     }),
   /** Adds those whose built-in identity no stored Role has, deleted ones included. */
   addMissingBuiltIn: (roles: Role[]) =>
