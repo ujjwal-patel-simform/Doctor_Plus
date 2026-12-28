@@ -26,7 +26,7 @@ export const sessionController = (service: SessionService, production: boolean) 
       return;
     }
     res.cookie(SESSION_COOKIE, session.token, cookie);
-    res.json({ username: session.username });
+    res.json(session.user);
   };
 
   const get: RequestHandler = async (req, res) => {

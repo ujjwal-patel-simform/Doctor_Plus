@@ -2,8 +2,39 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+export const MODULES = [
+  'dashboard',
+  'todays-queue',
+  'patients',
+  'prescriptions',
+  'receipts',
+  'patient-reports',
+  'all-records',
+  'medicine-master',
+  'disease-master',
+  'report-master',
+] as const;
+
+export const ACTIONS = ['view', 'add', 'edit', 'delete'] as const;
+
+export type Module = (typeof MODULES)[number];
+export type Action = (typeof ACTIONS)[number];
+/** The fixed identity of a built-in Role. It stays when the Role is renamed. */
+export type BuiltIn = 'admin' | 'doctor' | 'manager';
+
 export interface Session {
   username: string;
+  role: { id: string; builtIn: BuiltIn | null; name: string } | null;
+  /** What the User may do, with the fixed rules already applied. */
+  rights: Record<Module | 'users' | 'roles' | 'clinic-setup', Action[]>;
+}
+
+export interface Role {
+  id: string;
+  builtIn: BuiltIn | null;
+  name: string;
+  deleted: boolean;
+  rights: Partial<Record<Module, Action[]>>;
 }
 
 export interface Health {
@@ -26,6 +57,10 @@ export class ApiService {
   /** Answers 401 when signed out. */
   session(): Observable<Session> {
     return this.http.get<Session>(SESSION_URL);
+  }
+
+  roles(): Observable<{ roles: Role[] }> {
+    return this.http.get<{ roles: Role[] }>('/api/roles');
   }
 
   signOut(): Observable<void> {

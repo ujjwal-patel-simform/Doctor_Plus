@@ -70,16 +70,16 @@ describe('signing in', () => {
     const response = await signIn(app, 'meera');
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ username: 'meera' });
+    expect(response.body).toMatchObject({ username: 'meera' });
     const session = await readSession(app, cookieOf(response));
     expect(session.status).toBe(200);
-    expect(session.body).toEqual({ username: 'meera' });
+    expect(session.body).toMatchObject({ username: 'meera' });
   });
 
   it('ignores capitals and surrounding spaces in the username', async () => {
     const response = await signIn(await appOn(await tempDir()), '  MeeRa ');
 
-    expect(response.body).toEqual({ username: 'meera' });
+    expect(response.body).toMatchObject({ username: 'meera' });
   });
 
   it.each([PASSWORD.toLowerCase(), ` ${PASSWORD}`, `${PASSWORD} `, ''])(
@@ -138,7 +138,7 @@ describe('signing in', () => {
 
     const session = await readSession(await appOn(dir), cookie);
 
-    expect(session.body).toEqual({ username: 'meera' });
+    expect(session.body).toMatchObject({ username: 'meera' });
   });
 
   it('stores no password or session token', async () => {

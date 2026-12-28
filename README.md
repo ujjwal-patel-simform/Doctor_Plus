@@ -9,7 +9,8 @@ STARTING_PASSWORD=choose-your-own
 ```
 
 The app will not start without it. Outside production, a start with no Users creates `admin`,
-`manager` and `meera` with this password. Changing it later does not change existing Users.
+`manager` and `meera` with this password, holding the Admin, Manager and Doctor Roles. Changing it
+later does not change existing Users.
 Set `NODE_ENV=production` on a live server: no Users are created there, and the session cookie
 needs HTTPS.
 
@@ -40,6 +41,8 @@ npm run build
 
 ## Adding an API route
 
-Add it in `server/src/app.ts` after `requireSession`, so that it needs a session.
+Add it in `server/src/app.ts` after `requireSession`, so that it needs a session. If it needs a
+right too, add `requireRight()` from `server/src/middleware/require-right.ts`, or ask `may()` from
+`server/src/services/rights.ts`.
 
 Check every input with `validate()` from `server/src/middleware/validate.ts`, and read the values from `res.locals.input`.

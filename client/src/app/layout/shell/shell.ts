@@ -1,6 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { ApiService } from '../../core/api.service';
+import { CurrentSession } from '../../core/current-session.service';
 import { ThemeService } from '../../core/theme.service';
 import { NavItem, Sidebar } from '../sidebar/sidebar';
 
@@ -15,9 +16,20 @@ export class Shell {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
   protected readonly theme = inject(ThemeService);
-  protected readonly nav: NavItem[] = [
-    { path: '/', label: 'System status', icon: 'M4 20V11M10 20V4M16 20v-7M21 20H3' },
-  ];
+  private readonly current = inject(CurrentSession);
+  protected readonly nav = computed(() => {
+    const items: NavItem[] = [
+      { path: '/', label: 'System status', icon: 'M4 20V11M10 20V4M16 20v-7M21 20H3' },
+    ];
+    if (this.current.session()?.rights.roles.includes('view')) {
+      items.push({
+        path: '/roles',
+        label: 'Roles',
+        icon: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4',
+      });
+    }
+    return items;
+  });
 
   /** A failure is shown by the pop-up notice, and the User stays signed in. */
   protected signOut(): void {

@@ -1,0 +1,63 @@
+@use '../../../styles/tokens' as t;
+
+h1 {
+  margin-bottom: 22px;
+}
+
+// Wraps, so that any number of Roles fits a phone.
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+
+  [aria-selected='true'] {
+    border-color: var(--act);
+    background: var(--act);
+    color: t.$on-field;
+  }
+}
+
+p {
+  max-width: 60ch;
+}
+
+table {
+  width: 100%;
+  max-width: 640px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+}
+
+th,
+td {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+// The four action columns share what the Module names do not need.
+thead th {
+  width: 2.75rem;
+  border-bottom-width: 2px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+thead th:first-child {
+  width: auto;
+}
+
+th:first-child {
+  padding-right: 6px;
+  text-align: start;
+}
+
+input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--act);
+}

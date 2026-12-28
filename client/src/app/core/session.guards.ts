@@ -1,24 +1,34 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { catchError, map, of } from 'rxjs';
-import { ApiService } from './api.service';
+import { catchError, map, of, tap } from 'rxjs';
+import { ApiService, Session } from './api.service';
+import { CurrentSession } from './current-session.service';
 
-const hasSession = () =>
-  inject(ApiService)
+/** The session, or null when signed out. */
+const readSession = () => {
+  const current = inject(CurrentSession);
+  return inject(ApiService)
     .session()
     .pipe(
-      map(() => true),
-      catchError(() => of(false)),
+      catchError(() => of(null)),
+      tap((session: Session | null) => current.session.set(session)),
     );
+};
 
 /** For pages that need a session. */
 export const signedIn: CanActivateFn = () => {
   const login = inject(Router).parseUrl('/login');
-  return hasSession().pipe(map((yes) => yes || login));
+  return readSession().pipe(map((session) => !!session || login));
 };
 
 /** For the login page. */
 export const signedOut: CanActivateFn = () => {
   const home = inject(Router).parseUrl('/');
-  return hasSession().pipe(map((yes) => (yes ? home : true)));
+  return readSession().pipe(map((session) => (session ? home : true)));
+};
+
+/** For the Roles page. Others are sent to System status. */
+export const mayViewRoles: CanActivateFn = () => {
+  const home = inject(Router).parseUrl('/');
+  return readSession().pipe(map((session) => !!session?.rights.roles.includes('view') || home));
 };

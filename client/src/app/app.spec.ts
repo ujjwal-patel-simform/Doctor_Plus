@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
 import { errorInterceptor } from './core/error.interceptor';
+import { sessionWith } from './testing/session';
 
 describe('signing in', () => {
   async function open(url: string) {
@@ -32,7 +33,7 @@ describe('signing in', () => {
       });
 
     const signedIn = async () =>
-      (await request('GET', '/api/session')).flush({ username: 'meera' });
+      (await request('GET', '/api/session')).flush(sessionWith());
     const signedOut = async () =>
       (await request('GET', '/api/session')).flush(
         { error: { code: 'unauthenticated', message: 'Sign in to continue.' } },
@@ -150,7 +151,7 @@ describe('signing in', () => {
     const signIn = await app.submit('meera', 'secret');
     expect(signIn.request.body).toEqual({ username: 'meera', password: 'secret' });
     await app.shows(() => expect(app.submitButton()?.disabled).toBe(true));
-    signIn.flush({ username: 'meera' });
+    signIn.flush(sessionWith());
     await app.signedIn();
     (await app.request('GET', '/api/health')).flush({ status: 'ok', storage: 'ok' });
 

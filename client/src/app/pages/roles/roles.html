@@ -1,0 +1,57 @@
+<h1>Roles</h1>
+@if (selected(); as role) {
+<div class="tabs" role="tablist" aria-label="Roles">
+  @for (tab of tabs(); track tab.id; let i = $index) {
+  <button
+    #tabButton
+    type="button"
+    role="tab"
+    class="btn"
+    [id]="'tab-' + tab.id"
+    aria-controls="role-panel"
+    [attr.aria-selected]="tab.id === role.id"
+    [tabindex]="tab.id === role.id ? 0 : -1"
+    (click)="select(tab)"
+    (keydown)="move($event, i)"
+  >
+    {{ tab.name }}
+  </button>
+  }
+</div>
+<div id="role-panel" role="tabpanel" tabindex="0" [attr.aria-labelledby]="'tab-' + role.id">
+  @if (role.builtIn === 'admin') {
+  <p>
+    Admin manages users, Roles and clinic setup, and can view, but not change, the dashboard and all
+    records. These rights are fixed.
+  </p>
+  } @else {
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Module</th>
+        @for (action of actions; track action.id) {
+        <th scope="col">{{ action.label }}</th>
+        }
+      </tr>
+    </thead>
+    <tbody>
+      @for (module of modules; track module.id) {
+      <tr>
+        <th scope="row">{{ module.label }}</th>
+        @for (action of actions; track action.id) {
+        <td>
+          <input
+            type="checkbox"
+            disabled
+            [attr.aria-label]="action.label + ' ' + module.label"
+            [checked]="role.rights[module.id]?.includes(action.id)"
+          />
+        </td>
+        }
+      </tr>
+      }
+    </tbody>
+  </table>
+  }
+</div>
+}

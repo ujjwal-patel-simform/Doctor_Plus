@@ -2,5 +2,6 @@
 export const seed = {
   users: [],
   sessions: [],
+  roles: [],
   patients: [],
 };

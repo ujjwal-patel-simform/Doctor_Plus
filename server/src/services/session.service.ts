@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import type { RoleRepository } from '../repositories/role.repository.js';
 import type { Session, SessionRepository } from '../repositories/session.repository.js';
-import type { UserRepository } from '../repositories/user.repository.js';
+import type { Entity } from '../repositories/repository.js';
+import type { User, UserRepository } from '../repositories/user.repository.js';
 import { hashPassword, verifyPassword } from './password.js';
+import { effectiveRights } from './rights.js';
 import { signInAttempts } from './sign-in-attempts.js';
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('base64');
@@ -10,6 +13,7 @@ const LIFETIME_MS = 12 * 60 * 60 * 1000;
 
 export async function sessionService(
   users: UserRepository,
+  roles: RoleRepository,
   sessions: SessionRepository,
   now: () => Date,
 ) {
@@ -20,6 +24,16 @@ export async function sessionService(
 
   // A session saved without an expiry time counts as expired.
   const expired = (session: Session) => !(now().getTime() < Date.parse(session.expiresAt));
+
+  /** What a signed-in User is told about themselves, read afresh each time. */
+  async function describe(user: Entity<User>) {
+    const role = user.roleId ? await roles.get(user.roleId) : undefined;
+    return {
+      username: user.username,
+      role: role ? { id: role.id, builtIn: role.builtIn, name: role.name } : null,
+      rights: effectiveRights(role),
+    };
+  }
 
   return {
     /**
@@ -37,7 +51,7 @@ export async function sessionService(
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now().getTime() + LIFETIME_MS).toISOString();
       await sessions.add({ tokenHash: hashToken(token), userId: user.id, expiresAt }, expired);
-      return { token, username: user.username };
+      return { token, user: await describe(user) };
     },
 
     /** Ends the session with this token, if there is one. */
@@ -48,7 +62,7 @@ export async function sessionService(
       const session = await sessions.findByTokenHash(hashToken(token));
       if (!session || expired(session)) return undefined;
       const user = await users.get(session.userId);
-      return user && { username: user.username };
+      return user && describe(user);
     },
   };
 }
