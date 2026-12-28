@@ -113,6 +113,18 @@ describe('signing in', () => {
     expect(app.find<HTMLButtonElement>('form button')?.disabled).toBe(false);
   });
 
+  it('says so when the server cannot be reached to check the session', async () => {
+    const app = await open('/');
+
+    (await app.request('GET', '/api/session')).error(new ProgressEvent('error'));
+    await app.signedOut(); // The login page asks too.
+
+    await app.onLoginPage();
+    await app.shows(() =>
+      expect(app.find('.toast')?.textContent).toContain('Cannot reach the server.'),
+    );
+  });
+
   it('shows the pop-up notice when the server cannot be reached', async () => {
     const app = await open('/login');
     await app.signedOut();

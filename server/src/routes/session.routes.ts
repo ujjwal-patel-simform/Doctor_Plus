@@ -9,6 +9,8 @@ const credentials = z.strictObject({
   password: z.string().max(1000),
 });
 
+export type Credentials = z.infer<typeof credentials>;
+
 export function sessionRoutes(controller: SessionController): Router {
   const router = Router();
   router.post('/session', validate({ body: credentials }), controller.create);

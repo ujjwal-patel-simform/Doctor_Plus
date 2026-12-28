@@ -1,12 +1,8 @@
 import type { RequestHandler } from 'express';
-import { unauthenticated } from '../middleware/require-session.js';
-import { SESSION_COOKIE, sessionToken } from '../middleware/session-cookie.js';
+import type { Credentials } from '../routes/session.routes.js';
+import { currentUser, unauthenticated } from '../middleware/require-session.js';
+import { SESSION_COOKIE } from '../middleware/session-cookie.js';
 import type { SessionService } from '../services/session.service.js';
-
-export interface Credentials {
-  username: string;
-  password: string;
-}
 
 export const sessionController = (service: SessionService, production: boolean) => {
   const create: RequestHandler = async (_req, res) => {
@@ -27,8 +23,7 @@ export const sessionController = (service: SessionService, production: boolean) 
   };
 
   const get: RequestHandler = async (req, res) => {
-    const token = sessionToken(req);
-    const user = token ? await service.read(token) : undefined;
+    const user = await currentUser(service, req);
     if (!user) return unauthenticated(res);
     res.json(user);
   };
