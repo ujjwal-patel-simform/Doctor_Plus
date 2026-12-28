@@ -112,6 +112,11 @@ input[type='checkbox'] {
 .delete {
   margin-top: 18px;
   color: var(--hot);
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
 }
 
 .deleted {
@@ -141,5 +146,9 @@ input[type='checkbox'] {
   span {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .btn {
+    flex: none;
   }
 }

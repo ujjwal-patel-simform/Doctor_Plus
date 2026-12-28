@@ -46,7 +46,7 @@ export class Roles {
 
   private saving = { add: false, rename: false };
   /** The Roles being deleted or restored. */
-  private readonly moving = new Set<string>();
+  private readonly deletingOrRestoring = new Set<string>();
   private readonly injector = inject(Injector);
 
   protected readonly addError = signal<string | null>(null);
@@ -170,15 +170,22 @@ export class Roles {
     });
   }
 
+  /** A tick still on its way would be lost if its Role were deleted first. */
+  protected savingTicks(role: Role): boolean {
+    return Object.entries(this.unsaved()).some(
+      ([key, row]) => row && key.startsWith(`${role.id}/`),
+    );
+  }
+
   /** Deletes the Role once Admin confirms. Failures show in the pop-up notice. */
   protected remove(role: Role): void {
-    if (this.moving.has(role.id)) return;
+    if (this.deletingOrRestoring.has(role.id)) return;
     const question = `Delete the Role “${role.name}”? Its name and ticks are kept, and you can restore it.`;
     if (!window.confirm(question)) return;
-    this.moving.add(role.id);
+    this.deletingOrRestoring.add(role.id);
     this.api.deleteRole(role.id).subscribe({
       next: () => {
-        this.moving.delete(role.id);
+        this.deletingOrRestoring.delete(role.id);
         // Only the flag: the answer's rights may be older than a tick's.
         this.roles.update((roles) =>
           roles.map((r) => (r.id === role.id ? { ...r, deleted: true } : r)),
@@ -186,22 +193,22 @@ export class Roles {
         if (this.chosen() === role.id) this.chosen.set(null);
         this.keepFocus();
       },
-      error: () => this.moving.delete(role.id),
+      error: () => this.deletingOrRestoring.delete(role.id),
     });
   }
 
   /** Brings the Role back and opens its tab. */
   protected restore(role: Role): void {
-    if (this.moving.has(role.id)) return;
-    this.moving.add(role.id);
+    if (this.deletingOrRestoring.has(role.id)) return;
+    this.deletingOrRestoring.add(role.id);
     this.api.restoreRole(role.id).subscribe({
       next: (restored) => {
-        this.moving.delete(role.id);
+        this.deletingOrRestoring.delete(role.id);
         this.roles.update((roles) => roles.map((r) => (r.id === role.id ? restored : r)));
         this.select(restored);
         this.keepFocus();
       },
-      error: () => this.moving.delete(role.id),
+      error: () => this.deletingOrRestoring.delete(role.id),
     });
   }
 

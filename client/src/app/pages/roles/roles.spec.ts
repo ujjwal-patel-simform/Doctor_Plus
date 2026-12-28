@@ -541,6 +541,23 @@ describe('Roles page', () => {
     expect(restorable(app)).toEqual(['Nurse']);
   });
 
+  it("waits for a Role's ticks to be saved before it can be deleted", async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+    const unavailable = () => button(app, 'Delete Role')!.disabled;
+
+    app.box('Add Receipts').click();
+    await app.shows(() => expect(unavailable()).toBe(true));
+    app.box('Delete Receipts').click();
+    (await app.save()).flush(answer(['view', 'add', 'edit']));
+    // The second tick is still on its way.
+    const second = await app.save();
+    expect(unavailable()).toBe(true);
+
+    second.flush(answer(['view', 'add', 'edit', 'delete']));
+    await app.shows(() => expect(unavailable()).toBe(false));
+  });
+
   it('offers no delete on the Admin tab', async () => {
     const app = await open('/roles', ADMIN);
     await app.shows(() => expect(app.tabs()).toHaveLength(3));
