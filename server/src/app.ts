@@ -16,7 +16,7 @@ import { userService } from './services/user.service.js';
 export interface AppOptions {
   startingPassword: string | undefined;
   production: boolean;
-  /** The current time. Sessions expire by it. */
+  /** The current time. Sessions expire, and sign-in blocks end, by it. */
   now: () => Date;
 }
 

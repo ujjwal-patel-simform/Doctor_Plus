@@ -5,8 +5,8 @@ import { catchError, throwError } from 'rxjs';
 import { SESSION_URL } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
-/** Not being signed in, and a wrong username or password, are shown by the login page. */
-const QUIET = new Set<unknown>(['unauthenticated', 'invalid_credentials']);
+/** Not being signed in, and a refused sign-in, are shown by the login page. */
+const QUIET = new Set<unknown>(['unauthenticated', 'invalid_credentials', 'too_many_attempts']);
 
 /**
  * Shows failed requests to the user, and sends them to the login page when their

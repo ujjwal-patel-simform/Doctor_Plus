@@ -12,6 +12,14 @@ const users = async (dir: string) =>
     passwordHash: string;
   }[];
 
+const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+
+function clock() {
+  let time = Date.parse('2026-03-01T08:00:00Z');
+  return { now: () => new Date(time), pass: (ms: number) => (time += ms) };
+}
+
 describe('starting the app', () => {
   it.each([undefined, ''])('refuses to start when the Starting password is %j', async (value) => {
     await expect(appOn(await tempDir(), { startingPassword: value })).rejects.toThrow(
@@ -204,13 +212,6 @@ describe('signing out', () => {
 });
 
 describe('a session', () => {
-  const HOUR = 60 * 60 * 1000;
-
-  function clock() {
-    let time = Date.parse('2026-03-01T08:00:00Z');
-    return { now: () => new Date(time), pass: (ms: number) => (time += ms) };
-  }
-
   it('is refused 12 hours after sign-in, however much it was used', async () => {
     const { now, pass } = clock();
     const app = await appOn(await tempDir(), { now });
@@ -243,5 +244,76 @@ describe('a session', () => {
     await signIn(app, 'manager');
 
     expect(await stored()).toHaveLength(2);
+  });
+});
+
+describe('repeated wrong passwords', () => {
+  async function fail(app: Express, username: string, times: number) {
+    for (let i = 0; i < times; i++) {
+      expect((await signIn(app, username, 'wrong')).status).toBe(401);
+    }
+  }
+
+  it.each(['meera', 'nobody'])('blocks %s after five failures in a row', async (username) => {
+    const app = await appOn(await tempDir());
+    await fail(app, username, 5);
+
+    const response = await signIn(app, username);
+
+    expect(response.status).toBe(429);
+    expect(response.body).toEqual({
+      error: {
+        code: 'too_many_attempts',
+        message: 'Too many attempts. Try again in 15 minutes.',
+      },
+    });
+    expect(response.get('Set-Cookie')).toBeUndefined();
+  });
+
+  it('counts a username however it is typed, and leaves the others alone', async () => {
+    const app = await appOn(await tempDir());
+    await fail(app, ' MEERA ', 3);
+    await fail(app, 'Meera', 2);
+
+    expect((await signIn(app, 'meera')).status).toBe(429);
+    expect((await signIn(app, 'admin')).status).toBe(200);
+  });
+
+  it('lasts 15 minutes, however often it is tried, then starts counting again', async () => {
+    const { now, pass } = clock();
+    const app = await appOn(await tempDir(), { now });
+    await fail(app, 'meera', 5);
+
+    pass(10 * MINUTE);
+    expect((await signIn(app, 'meera', 'wrong')).status).toBe(429);
+    pass(5 * MINUTE - 1);
+    expect((await signIn(app, 'meera')).status).toBe(429);
+    pass(1);
+
+    await fail(app, 'meera', 4);
+    expect((await signIn(app, 'meera')).status).toBe(200);
+  });
+
+  it('starts counting again after a successful sign-in', async () => {
+    const app = await appOn(await tempDir());
+    await fail(app, 'meera', 4);
+    expect((await signIn(app, 'meera')).status).toBe(200);
+
+    await fail(app, 'meera', 4);
+
+    expect((await signIn(app, 'meera')).status).toBe(200);
+  });
+
+  it('checks no more than five passwords sent at the same time', async () => {
+    const app = await appOn(await tempDir());
+
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, () => signIn(app, 'meera', 'wrong')),
+    );
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      ...Array<number>(5).fill(401),
+      ...Array<number>(7).fill(429),
+    ]);
   });
 });

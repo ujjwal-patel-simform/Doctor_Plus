@@ -6,6 +6,12 @@ import { codeOf } from '../../core/error.interceptor';
 import { ErrorNotice } from '../../core/error-notice.service';
 import { Logo } from '../../shared/logo/logo';
 
+/** The sign-in refusals shown in the form, by error code. */
+const REFUSALS = new Map<unknown, string>([
+  ['invalid_credentials', 'Wrong username or password.'],
+  ['too_many_attempts', 'Too many attempts. Try again in 15 minutes.'],
+]);
+
 @Component({
   selector: 'app-login',
   imports: [Logo],
@@ -28,7 +34,7 @@ export class Login {
       next: () => void this.router.navigateByUrl('/'),
       error: (error: HttpErrorResponse) => {
         this.busy.set(false);
-        if (codeOf(error) === 'invalid_credentials') this.error.set('Wrong username or password.');
+        this.error.set(REFUSALS.get(codeOf(error)) ?? null);
       },
     });
   }

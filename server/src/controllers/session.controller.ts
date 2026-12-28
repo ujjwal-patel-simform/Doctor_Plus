@@ -10,6 +10,15 @@ export const sessionController = (service: SessionService, production: boolean) 
   const create: RequestHandler = async (_req, res) => {
     const { username, password } = (res.locals['input'] as { body: Credentials }).body;
     const session = await service.signIn(username, password);
+    if (session === 'blocked') {
+      res.status(429).json({
+        error: {
+          code: 'too_many_attempts',
+          message: 'Too many attempts. Try again in 15 minutes.',
+        },
+      });
+      return;
+    }
     if (!session) {
       res.status(401).json({
         error: { code: 'invalid_credentials', message: 'Wrong username or password.' },

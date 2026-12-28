@@ -113,6 +113,31 @@ describe('signing in', () => {
     expect(app.find<HTMLButtonElement>('form button')?.disabled).toBe(false);
   });
 
+  it('says in the form that there were too many attempts', async () => {
+    const app = await open('/login');
+    await app.signedOut();
+    await app.onLoginPage();
+
+    (await app.submit('meera', 'secret')).flush(
+      {
+        error: {
+          code: 'too_many_attempts',
+          message: 'Too many attempts. Try again in 15 minutes.',
+        },
+      },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+
+    await app.shows(() =>
+      expect(app.find('form [role="alert"]')?.textContent?.trim()).toBe(
+        'Too many attempts. Try again in 15 minutes.',
+      ),
+    );
+    expect(app.find('.toast')).toBeNull();
+    expect(app.find<HTMLInputElement>('input[autocomplete="username"]')?.value).toBe('meera');
+    expect(app.find<HTMLButtonElement>('form button')?.disabled).toBe(false);
+  });
+
   it('says so when the server cannot be reached to check the session', async () => {
     const app = await open('/');
 
