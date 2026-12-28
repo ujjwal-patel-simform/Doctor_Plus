@@ -23,6 +23,7 @@ export class Login {
   private readonly router = inject(Router);
   private readonly notice = inject(ErrorNotice);
   protected readonly busy = signal(false);
+  protected readonly revealed = signal(false);
   protected readonly error = signal<string | null>(null);
 
   protected signIn(event: Event, username: string, password: string): void {
@@ -30,6 +31,7 @@ export class Login {
     this.notice.clear();
     this.error.set(null);
     this.busy.set(true);
+    this.revealed.set(false);
     this.api.signIn(username, password).subscribe({
       next: () => void this.router.navigateByUrl('/'),
       error: (error: HttpErrorResponse) => {

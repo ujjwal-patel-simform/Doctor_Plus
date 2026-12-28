@@ -19,8 +19,8 @@ import { Component } from '@angular/core';
       letter-spacing: -0.04em;
     }
     svg {
-      width: 36px;
-      height: 36px;
+      width: 1.45em;
+      height: 1.45em;
       flex: none;
     }
     .shape {

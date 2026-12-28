@@ -1,28 +1,49 @@
 <main>
+  <div class="art">
+    <img src="login-art.svg" alt="" />
+    <div class="headline">
+      <h1>From patient entry to printed prescription</h1>
+      <p>One clinic app for the admin, the front desk manager and every doctor.</p>
+    </div>
+  </div>
   <form (submit)="signIn($event, username.value, password.value)">
     <app-logo />
-    <h1>Sign in</h1>
-    <label>
-      Username
+    <h2>Sign in</h2>
+    <div>
+      <label for="username">Username</label>
       <input
         #username
+        id="username"
         name="username"
         maxlength="200"
         autocomplete="username"
         autocapitalize="none"
         spellcheck="false"
       />
-    </label>
-    <label>
-      Password
-      <input
-        #password
-        name="password"
-        type="password"
-        maxlength="1000"
-        autocomplete="current-password"
-      />
-    </label>
+    </div>
+    <div>
+      <label for="password">Password</label>
+      <div class="password">
+        <input
+          #password
+          id="password"
+          name="password"
+          [type]="revealed() ? 'text' : 'password'"
+          maxlength="1000"
+          autocomplete="current-password"
+          autocapitalize="none"
+          spellcheck="false"
+        />
+        <button
+          type="button"
+          aria-controls="password"
+          [attr.aria-label]="revealed() ? 'Hide password' : 'Show password'"
+          (click)="revealed.set(!revealed())"
+        >
+          {{ revealed() ? 'Hide' : 'Show' }}
+        </button>
+      </div>
+    </div>
     @if (error(); as message) {
       <p class="error" role="alert">{{ message }}</p>
     }

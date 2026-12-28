@@ -15,6 +15,7 @@ $themed: (
   'ink': (#06303b, #e6f6f5),
   'mut': (#4d6b73, #9dbdc1),
   'line': (#d3e4e5, #1f444d),
+  'input-line': (#8fb0b5, #3f6a73),
   'soft': (#e3f5f3, #0f313a),
   'act': (#0a6c7d, #0d8296),
   'link': (#0a6c7d, #6fd3d6),
@@ -23,7 +24,7 @@ $themed: (
   'ok': (#0b6e4f, #6fdcb0),
 );
 
-// Sidebar, the same in both modes.
+// Text and lines on --field (sidebar, login picture), the same in both modes.
 $on-field: #fff;
 $on-field-soft: #dff3f2;
 $field-line: #2a6472;
