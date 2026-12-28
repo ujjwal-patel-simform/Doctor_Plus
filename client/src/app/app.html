@@ -1,0 +1,10 @@
+<app-sidebar [items]="nav">
+  <button type="button" class="theme" (click)="theme.next()">Theme: {{ theme.theme() }}</button>
+</app-sidebar>
+<main><router-outlet /></main>
+@if (notice.message(); as message) {
+  <div class="toast" role="alert">
+    <span>{{ message }}</span>
+    <button type="button" (click)="notice.clear()">Dismiss</button>
+  </div>
+}

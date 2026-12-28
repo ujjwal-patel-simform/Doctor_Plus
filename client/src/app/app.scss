@@ -1,0 +1,51 @@
+@use '../styles/tokens' as t;
+
+:host {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+main {
+  width: 100%;
+  max-width: 1280px;
+  padding: clamp(18px, 3vw, 38px);
+}
+
+.theme,
+.toast button {
+  min-height: t.$tap;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.theme {
+  text-transform: capitalize;
+}
+
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: 90vw;
+  padding: 4px 8px 4px 18px;
+  border-radius: t.$radius;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+@media (max-width: t.$phone) {
+  :host {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+}

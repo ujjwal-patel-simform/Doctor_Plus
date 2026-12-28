@@ -1,0 +1,18 @@
+<header>
+  <h1>System status</h1>
+  <button type="button" class="btn" (click)="check()">Check again</button>
+</header>
+<dl aria-live="polite">
+  <div>
+    <dt>API</dt>
+    <dd [class.ok]="report().api === 'Working'" [class.hot]="report().api === 'Not reachable'">
+      {{ report().api }}
+    </dd>
+  </div>
+  <div>
+    <dt>Data storage</dt>
+    <dd [class.ok]="report().storage === 'Working'" [class.hot]="report().storage === 'Not working'">
+      {{ report().storage }}
+    </dd>
+  </div>
+</dl>

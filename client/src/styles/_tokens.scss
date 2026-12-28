@@ -1,0 +1,46 @@
+// Colours, font and breakpoints from docs/poc.html. Components use the CSS
+// custom properties (they follow light and dark mode), not the raw values.
+
+@use 'sass:list';
+
+$font-family: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+
+$field: #054251;
+$deep: #032f3a;
+$coral: #ff6a55;
+
+// name: (light, dark)
+$themed: (
+  'bg': (#fff, #071e25),
+  'ink': (#06303b, #e6f6f5),
+  'mut': (#4d6b73, #9dbdc1),
+  'line': (#d3e4e5, #1f444d),
+  'soft': (#e3f5f3, #0f313a),
+  'act': (#0a6c7d, #0d8296),
+  'link': (#0a6c7d, #6fd3d6),
+  'bar': (#0f8296, #43b5c0),
+  'hot': (#c2321f, #ff8f7e),
+  'ok': (#0b6e4f, #6fdcb0),
+);
+
+// Sidebar, the same in both modes.
+$on-field: #fff;
+$on-field-soft: #dff3f2;
+$field-line: #2a6472;
+
+$radius: 10px;
+$radius-card: 14px;
+$tap: 44px;
+
+// Below this width the sidebar becomes a top bar.
+$phone: 940px;
+
+@mixin custom-properties {
+  --field: #{$field};
+  --deep: #{$deep};
+  --coral: #{$coral};
+
+  @each $name, $pair in $themed {
+    --#{$name}: light-dark(#{list.nth($pair, 1)}, #{list.nth($pair, 2)});
+  }
+}

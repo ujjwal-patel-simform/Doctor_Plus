@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.angular/
+out-tsc/
+# Patient data. Never commit it.
+server/data/
+.env
+.env.*

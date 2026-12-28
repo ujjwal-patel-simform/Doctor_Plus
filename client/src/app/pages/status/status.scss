@@ -1,0 +1,42 @@
+@use '../../../styles/tokens' as t;
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  max-width: 520px;
+  margin: 0;
+}
+
+dl div {
+  padding: 16px 18px;
+  border-radius: t.$radius-card;
+  background: var(--soft);
+}
+
+dt {
+  font-size: 14px;
+}
+
+dd {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+
+  &.ok {
+    color: var(--ok);
+  }
+
+  &.hot {
+    color: var(--hot);
+  }
+}

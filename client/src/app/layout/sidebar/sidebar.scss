@@ -1,0 +1,90 @@
+@use '../../../styles/tokens' as t;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 14px;
+  background: var(--field);
+  color: t.$on-field;
+}
+
+app-logo {
+  --logo-shape: #{t.$on-field};
+  padding: 0 8px;
+}
+
+nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 11px;
+  min-height: t.$tap;
+  padding: 0 12px;
+  border-radius: t.$radius;
+  color: t.$on-field-soft;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--deep);
+  }
+
+  &.active {
+    background: t.$on-field;
+    color: t.$field;
+  }
+}
+
+svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.footer {
+  padding: 12px 8px 0;
+  border-top: 1px solid t.$field-line;
+  font-size: 14px;
+}
+
+@media (max-width: t.$phone) {
+  :host {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+  }
+
+  app-logo {
+    padding: 0;
+  }
+
+  .footer {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 0;
+    border: 0;
+  }
+
+  nav {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+}

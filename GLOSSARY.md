@@ -1,0 +1,31 @@
+# Doctor+
+
+A clinic app for running the patient queue, writing prescriptions, recording reports and taking payment.
+
+## Language
+
+**Clinic**:
+An independent practice using Doctor+, with its own staff, patients and records that no other clinic can see.
+_Avoid_: Tenant, branch
+
+**User**:
+A person with one login to Doctor+, who may belong to several Clinics.
+_Avoid_: Account
+
+**Membership**:
+A User's place in one Clinic, carrying the role they hold there. The same User can hold different roles in different Clinics.
+
+**Platform Owner**:
+Whoever operates Doctor+ itself: creates each Clinic and its first Admin, and can suspend a Clinic, but has no access to its patient records through the app.
+_Avoid_: Super admin
+
+**Admin**:
+A person who manages one Clinic's users, roles and setup, and can see but not change its clinical records.
+_Avoid_: Super admin, owner
+
+**Patient**:
+A person a clinic treats, recorded by that clinic and having no login. The same person treated at two clinics is two patients. A Patient's history is visible to every Doctor in that Clinic.
+
+**Consent**:
+A Patient's agreement, or a parent's or guardian's for a child, to a Clinic keeping their data, given against a particular version of the privacy notice and recorded by a staff member.
+_Avoid_: Client, customer
