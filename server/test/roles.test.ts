@@ -238,3 +238,140 @@ describe('GET /api/roles', () => {
     expect(response.body.error.code).toBe('forbidden');
   });
 });
+
+describe('PUT /api/roles/:roleId/rights/:module', () => {
+  async function setUp() {
+    const dir = await tempDir();
+    const app = await appOn(dir);
+    const { agent } = await signedIn(app, 'admin');
+    const roles = (await agent.get('/api/roles')).body.roles as { id: string; builtIn: string }[];
+    const idOf = (builtIn: string) => roles.find((role) => role.builtIn === builtIn)!.id;
+    const set = (builtIn: string, module: string, actions: string[]) =>
+      agent.put(`/api/roles/${idOf(builtIn)}/rights/${module}`).send({ actions });
+    return { dir, app, agent, idOf, set };
+  }
+
+  it('replaces the four actions of one Role and Module, and answers with the Role', async () => {
+    const { app, idOf, set } = await setUp();
+
+    const response = await set('manager', 'patients', ['view', 'delete']);
+
+    expect(response.status).toBe(200);
+    const rights = { ...MANAGER_RIGHTS, patients: ['view', 'delete'] };
+    expect(response.body).toEqual({
+      id: idOf('manager'),
+      builtIn: 'manager',
+      name: 'Manager',
+      deleted: false,
+      rights,
+    });
+    expect((await sessionOf(app, 'manager')).rights).toEqual(rights);
+  });
+
+  it.each(['add', 'edit', 'delete'])('ticks View with %s', async (action) => {
+    const { set } = await setUp();
+
+    const response = await set('manager', 'all-records', [action]);
+
+    expect(response.body.rights['all-records']).toEqual(['view', action]);
+  });
+
+  it('clears the row when View is unticked', async () => {
+    const { set } = await setUp();
+
+    const response = await set('manager', 'patients', ['add', 'edit']);
+
+    expect(response.body.rights.patients).toEqual([]);
+  });
+
+  it.each(['add', 'edit', 'delete'])(
+    'refuses %s on Prescriptions for a Role that is not Doctor',
+    async (action) => {
+      const { app, set } = await setUp();
+
+      const response = await set('manager', 'prescriptions', ['view', action]);
+
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('prescriptions_doctor_only');
+      expect((await sessionOf(app, 'manager')).rights.prescriptions).toEqual(VIEW);
+    },
+  );
+
+  it('lets the Doctor Role change its prescription rights, and others their View', async () => {
+    const { set } = await setUp();
+
+    expect((await set('doctor', 'prescriptions', ['view', 'add'])).status).toBe(200);
+    expect((await set('manager', 'prescriptions', [])).body.rights.prescriptions).toEqual([]);
+  });
+
+  it("refuses to change Admin's rights", async () => {
+    const { app, set } = await setUp();
+
+    const response = await set('admin', 'patients', ['view']);
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('admin_rights_fixed');
+    expect((await sessionOf(app, 'admin')).rights).toEqual(ADMIN_RIGHTS);
+  });
+
+  it('answers 404 for a Role that does not exist or is deleted', async () => {
+    const { dir, idOf, set, agent } = await setUp();
+
+    const unknown = await agent.put('/api/roles/nobody/rights/patients').send({ actions: [] });
+    await edit(dir, 'roles', (role) => ({ ...role, deleted: role['id'] === idOf('manager') }));
+    const deleted = await set('manager', 'patients', []);
+
+    for (const response of [unknown, deleted]) {
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('not_found');
+    }
+  });
+
+  it.each([
+    ['users', { actions: [] }],
+    ['patients', { actions: ['approve'] }],
+    ['patients', { actions: 'view' }],
+    ['patients', {}],
+    ['patients', { actions: [], name: 'x' }],
+  ])('refuses input that is not valid: %s %j', async (module, body) => {
+    const { agent, idOf } = await setUp();
+
+    const response = await agent.put(`/api/roles/${idOf('manager')}/rights/${module}`).send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('invalid_request');
+  });
+
+  it('needs a session', async () => {
+    const { app, idOf } = await setUp();
+
+    const response = await request(app)
+      .put(`/api/roles/${idOf('manager')}/rights/patients`)
+      .send({ actions: [] });
+
+    expect(response.status).toBe(401);
+  });
+
+  it.each(['manager', 'meera'])('refuses %s', async (username) => {
+    const { app, idOf } = await setUp();
+    const { agent } = await signedIn(app, username);
+
+    const response = await agent
+      .put(`/api/roles/${idOf('manager')}/rights/receipts`)
+      .send({ actions: [] });
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('forbidden');
+    expect((await sessionOf(app, 'manager')).rights).toEqual(MANAGER_RIGHTS);
+  });
+
+  it("shows the change in an already signed-in User's session, and after a restart", async () => {
+    const { dir, app, set } = await setUp();
+    const { agent } = await signedIn(app, 'manager');
+
+    await set('manager', 'receipts', []);
+
+    expect((await agent.get('/api/session')).body.rights.receipts).toEqual([]);
+    expect((await sessionOf(await appOn(dir), 'manager')).rights.receipts).toEqual([]);
+  });
+});

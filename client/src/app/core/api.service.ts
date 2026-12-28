@@ -63,6 +63,11 @@ export class ApiService {
     return this.http.get<{ roles: Role[] }>('/api/roles');
   }
 
+  /** Replaces the four actions of one Role and Module. */
+  setRights(roleId: string, module: Module, actions: Action[]): Observable<Role> {
+    return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, { actions });
+  }
+
   signOut(): Observable<void> {
     return this.http.delete<void>(SESSION_URL);
   }

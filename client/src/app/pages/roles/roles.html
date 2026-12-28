@@ -18,7 +18,12 @@
   </button>
   }
 </div>
-<div id="role-panel" role="tabpanel" tabindex="0" [attr.aria-labelledby]="'tab-' + role.id">
+<div
+  id="role-panel"
+  role="tabpanel"
+  [attr.tabindex]="role.builtIn === 'admin' ? 0 : null"
+  [attr.aria-labelledby]="'tab-' + role.id"
+>
   @if (role.builtIn === 'admin') {
   <p>
     Admin manages users, Roles and clinic setup, and can view, but not change, the dashboard and all
@@ -41,10 +46,15 @@
         @for (action of actions; track action.id) {
         <td>
           <input
+            #box
             type="checkbox"
-            disabled
+            [disabled]="unavailable(role, module.id, action.id)"
             [attr.aria-label]="action.label + ' ' + module.label"
-            [checked]="role.rights[module.id]?.includes(action.id)"
+            [attr.aria-describedby]="
+              unavailable(role, module.id, action.id) ? 'prescriptions-note' : null
+            "
+            [checked]="row(role, module.id).includes(action.id)"
+            (change)="tick(role, module.id, action.id, box.checked)"
           />
         </td>
         }
@@ -52,6 +62,9 @@
       }
     </tbody>
   </table>
+  @if (role.builtIn !== 'doctor') {
+  <p id="prescriptions-note" class="note muted">Only a Doctor can write prescriptions.</p>
+  }
   }
 </div>
 }

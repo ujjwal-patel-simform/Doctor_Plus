@@ -60,4 +60,14 @@ input {
   height: 20px;
   margin: 0;
   accent-color: var(--act);
+  cursor: pointer;
+
+  &:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.note {
+  margin-top: 12px;
+  font-size: 14px;
 }

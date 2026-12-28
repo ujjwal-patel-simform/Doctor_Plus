@@ -15,7 +15,7 @@ export const MODULES = [
 /** These cannot be ticked: they belong to Admin alone. */
 const ADMIN_AREAS = ['users', 'roles', 'clinic-setup'] as const;
 
-const ACTIONS = ['view', 'add', 'edit', 'delete'] as const;
+export const ACTIONS = ['view', 'add', 'edit', 'delete'] as const;
 
 export type Module = (typeof MODULES)[number];
 export type Area = Module | (typeof ADMIN_AREAS)[number];
@@ -87,6 +87,26 @@ export function effectiveRights(
   };
   const areas = [...MODULES, ...ADMIN_AREAS];
   return Object.fromEntries(areas.map((area) => [area, [...granted(area)]])) as Rights;
+}
+
+/**
+ * The ticks to store when Admin sets a Role's row, or why that is refused.
+ * The request is the whole row, so a row without View, where View is in force,
+ * means View was unticked.
+ */
+export function tickedRow(
+  role: { builtIn: BuiltIn | null; ticks: Ticks },
+  module: Module,
+  requested: Action[],
+): Action[] | 'admin_rights_fixed' | 'prescriptions_doctor_only' {
+  if (role.builtIn === 'admin') return 'admin_rights_fixed';
+  const beyondView = requested.some((action) => action !== 'view');
+  if (module === 'prescriptions' && role.builtIn !== 'doctor' && beyondView) {
+    return 'prescriptions_doctor_only';
+  }
+  const view = requested.includes('view');
+  if (!view && effectiveRights(role)[module].includes('view')) return [];
+  return ACTIONS.filter((a) => requested.includes(a) || (a === 'view' && beyondView));
 }
 
 /** Whether this User may do the action there. Every route that needs a right asks this. */
