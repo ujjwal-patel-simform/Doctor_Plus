@@ -1,0 +1,4 @@
+<app-sidebar [items]="nav">
+  <button type="button" class="theme" (click)="theme.next()">Theme: {{ theme.theme() }}</button>
+</app-sidebar>
+<main><router-outlet /></main>

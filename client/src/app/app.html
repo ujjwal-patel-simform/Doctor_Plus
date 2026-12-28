@@ -1,7 +1,4 @@
-<app-sidebar [items]="nav">
-  <button type="button" class="theme" (click)="theme.next()">Theme: {{ theme.theme() }}</button>
-</app-sidebar>
-<main><router-outlet /></main>
+<router-outlet />
 @if (notice.message(); as message) {
   <div class="toast" role="alert">
     <span>{{ message }}</span>

@@ -1,0 +1,52 @@
+@use '../../../styles/tokens' as t;
+
+main {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, 360px);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+}
+
+input {
+  min-height: t.$tap;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: t.$radius;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.error {
+  color: var(--hot);
+  font-weight: 600;
+}
+
+button {
+  min-height: t.$tap;
+  border: 0;
+  border-radius: t.$radius;
+  background: var(--act);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}

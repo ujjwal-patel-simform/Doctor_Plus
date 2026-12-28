@@ -1,32 +1,5 @@
 @use '../styles/tokens' as t;
 
-:host {
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
-  min-height: 100vh;
-}
-
-main {
-  width: 100%;
-  max-width: 1280px;
-  padding: clamp(18px, 3vw, 38px);
-}
-
-.theme,
-.toast button {
-  min-height: t.$tap;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.theme {
-  text-transform: capitalize;
-}
-
 .toast {
   position: fixed;
   bottom: 20px;
@@ -43,9 +16,12 @@ main {
   color: var(--bg);
 }
 
-@media (max-width: t.$phone) {
-  :host {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-  }
+.toast button {
+  min-height: t.$tap;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }

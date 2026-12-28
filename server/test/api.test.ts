@@ -4,16 +4,10 @@ import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createApp } from '../src/app.js';
 import { errorHandler } from '../src/middleware/error-handler.js';
 import { validate } from '../src/middleware/validate.js';
-import { openStore } from '../src/repositories/json-store.js';
-import { seed } from '../src/repositories/seed.js';
 import { tempDir } from './temp-dir.js';
-
-async function appOn(dir: string) {
-  return createApp(await openStore({ dir, seed }));
-}
+import { appOn, PASSWORD } from './test-app.js';
 
 describe('GET /api/health', () => {
   it('reports that the API and storage work', async () => {
@@ -37,7 +31,11 @@ describe('GET /api/health', () => {
 
 describe('API errors', () => {
   it('answers an unknown route with a JSON 404', async () => {
-    const response = await request(await appOn(await tempDir())).get('/api/nothing');
+    // Signed in: signed out, every unknown route answers 401.
+    const agent = request.agent(await appOn(await tempDir()));
+    await agent.post('/api/session').send({ username: 'admin', password: PASSWORD });
+
+    const response = await agent.get('/api/nothing');
 
     expect(response.status).toBe(404);
     expect(response.body.error.code).toBe('not_found');
