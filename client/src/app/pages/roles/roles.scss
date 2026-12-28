@@ -108,3 +108,38 @@ input[type='checkbox'] {
   margin-top: 12px;
   font-size: 14px;
 }
+
+.delete {
+  margin-top: 18px;
+  color: var(--hot);
+}
+
+.deleted {
+  max-width: 640px;
+  margin-top: 32px;
+
+  h2 {
+    margin-bottom: 6px;
+    font-size: 16px;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

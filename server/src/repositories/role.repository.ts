@@ -1,6 +1,7 @@
 import type { BuiltIn, Ticks } from '../services/rights.js';
 import type { Entity } from './repository.js';
 import type { Store } from './json-store.js';
+import type { User } from './user.repository.js';
 
 export interface Role {
   /** Set only on Admin, Doctor and Manager. */
@@ -10,7 +11,9 @@ export interface Role {
   deleted: boolean;
 }
 
-export const roleRepository = (store: Pick<Store<'roles'>, 'repository' | 'transaction'>) => ({
+export const roleRepository = (
+  store: Pick<Store<'roles' | 'users'>, 'repository' | 'transaction'>,
+) => ({
   list: () => store.repository<Role>('roles').list(),
   get: (id: string) => store.repository<Role>('roles').get(id),
   /**
@@ -40,6 +43,28 @@ export const roleRepository = (store: Pick<Store<'roles'>, 'repository' | 'trans
       const result = change(role, all);
       return typeof result === 'string' ? result : repository.update(id, result);
     }),
+  /**
+   * Marks a Role deleted, in one step with looking for Users who hold it, so
+   * that none can be left holding it. `refuse` returns why it must be kept, if
+   * it must. Undefined when there is no such Role, or it is already deleted.
+   */
+  softDelete: <Refusal extends string>(
+    id: string,
+    refuse: (role: Role, held: boolean) => Refusal | undefined,
+  ) =>
+    store.transaction(async (tx) => {
+      const repository = tx.repository<Role>('roles');
+      const role = await repository.get(id);
+      if (!role || role.deleted) return undefined;
+      const users = await tx.repository<User>('users').list();
+      const refusal = refuse(
+        role,
+        users.some((user) => user.roleId === id),
+      );
+      return refusal ?? repository.update(id, { deleted: true });
+    }),
+  /** Undeletes a Role, leaving one that is not deleted as it is. */
+  restore: (id: string) => store.repository<Role>('roles').update(id, { deleted: false }),
   /** Adds those whose built-in identity no stored Role has, deleted ones included. */
   addMissingBuiltIn: (roles: Role[]) =>
     store.transaction(async (tx) => {

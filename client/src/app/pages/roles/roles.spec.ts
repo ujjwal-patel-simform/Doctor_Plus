@@ -346,8 +346,8 @@ describe('Roles page', () => {
     input.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
   }
 
-  /** The one add or rename the page has sent. */
-  async function sent(app: Page, method: 'POST' | 'PATCH') {
+  /** The one change of this kind the page has sent. */
+  async function sent(app: Page, method: 'POST' | 'PATCH' | 'DELETE') {
     let found: ReturnType<Page['matching']> = [];
     await vi.waitFor(() => expect((found = app.matching(method))).toHaveLength(1));
     return found[0]!;
@@ -482,5 +482,116 @@ describe('Roles page', () => {
     await app.shows(() => expect(app.tabs()).toHaveLength(3));
 
     expect(field(app, 'role-name')).toBeNull();
+  });
+
+  const button = (app: Page, name: string) =>
+    app
+      .all<HTMLButtonElement>('button')
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent!.trim()) === name);
+  const restorable = (app: Page) =>
+    app.all('.deleted li span').map((name) => name.textContent!.trim());
+
+  /** Answers the confirmation the page asks for. */
+  const answering = (yes: boolean) => vi.spyOn(window, 'confirm').mockReturnValue(yes);
+  afterEach(() => vi.restoreAllMocks());
+
+  it('deletes a Role once confirmed, moving it from the tabs to the deleted list', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+    expect(restorable(app)).toEqual(['Nurse']);
+    const confirm = answering(true);
+
+    button(app, 'Delete Role')!.click();
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete the Role “Front desk”? Its name and ticks are kept, and you can restore it.',
+    );
+    const request = await sent(app, 'DELETE');
+    expect(request.request.url).toBe('/api/roles/r3');
+    request.flush({ ...ROLES[2], deleted: true });
+    await app.shows(() => expect(tabNames(app)).toEqual(['Admin', 'Doctor']));
+    expect(selectedTab(app)).toBe('Admin');
+    expect(restorable(app)).toEqual(['Front desk', 'Nurse']);
+  });
+
+  it('deletes nothing when the confirmation is refused', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+    answering(false);
+
+    button(app, 'Delete Role')!.click();
+
+    expect(app.matching('DELETE')).toHaveLength(0);
+    expect(tabNames(app)).toEqual(['Admin', 'Doctor', 'Front desk']);
+  });
+
+  it('says why a Role that a User holds was not deleted, and keeps its tab', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.openTab('Front desk');
+    answering(true);
+
+    button(app, 'Delete Role')!.click();
+    const message = 'A User still holds that Role, so it cannot be deleted.';
+    refuse(await sent(app, 'DELETE'), 'role_held', message);
+
+    await app.shows(() =>
+      expect(app.element.querySelector('[role="alert"]')?.textContent).toContain(message),
+    );
+    expect(selectedTab(app)).toBe('Front desk');
+    expect(restorable(app)).toEqual(['Nurse']);
+  });
+
+  it('offers no delete on the Admin tab', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+
+    expect(button(app, 'Delete Role')).toBeUndefined();
+  });
+
+  it('restores a Role, opening its tab with the ticks it had', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+
+    button(app, 'Restore Nurse')!.click();
+
+    const request = await sent(app, 'POST');
+    expect(request.request.url).toBe('/api/roles/r4/restore');
+    request.flush({ ...ROLES[3], deleted: false, rights: { patients: ['view'] } });
+    await app.shows(() => expect(selectedTab(app)).toBe('Nurse'));
+    expect(app.ticked('Patients')).toEqual(['View']);
+    expect(restorable(app)).toEqual([]);
+    expect(app.element.querySelector('.deleted')).toBeNull();
+  });
+
+  it('sends one restore when Restore is pressed twice', async () => {
+    const app = await open('/roles', ADMIN);
+    await app.shows(() => expect(app.tabs()).toHaveLength(3));
+
+    button(app, 'Restore Nurse')!.click();
+    button(app, 'Restore Nurse')!.click();
+
+    await sent(app, 'POST');
+    expect(app.matching('POST')).toHaveLength(0);
+  });
+
+  it('keeps the focus on a tab after its button has gone', async () => {
+    const app = await open('/roles', ADMIN);
+    document.body.append(app.element);
+    await app.openTab('Front desk');
+    answering(true);
+    const focused = (index: number) =>
+      app.shows(() => expect(document.activeElement).toBe(app.tabs()[index]));
+
+    // A real click focuses the button; jsdom's does not.
+    button(app, 'Delete Role')!.focus();
+    button(app, 'Delete Role')!.click();
+    (await sent(app, 'DELETE')).flush({ ...ROLES[2], deleted: true });
+    await focused(0);
+
+    button(app, 'Restore Front desk')!.focus();
+    button(app, 'Restore Front desk')!.click();
+    (await sent(app, 'POST')).flush(ROLES[2]);
+    await focused(2);
+    app.element.remove();
   });
 });

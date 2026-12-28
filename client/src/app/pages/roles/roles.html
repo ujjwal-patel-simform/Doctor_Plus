@@ -96,6 +96,27 @@
   @if (role.builtIn !== 'doctor') {
   <p id="prescriptions-note" class="note muted">Only a Doctor can write prescriptions.</p>
   }
+  <button type="button" class="btn delete" (click)="remove(role)">Delete Role</button>
   }
 </div>
+@if (deleted().length) {
+<section class="deleted" aria-labelledby="deleted-roles">
+  <h2 id="deleted-roles">Deleted Roles</h2>
+  <ul>
+    @for (gone of deleted(); track gone.id) {
+    <li>
+      <span>{{ gone.name }}</span>
+      <button
+        type="button"
+        class="btn"
+        [attr.aria-label]="'Restore ' + gone.name"
+        (click)="restore(gone)"
+      >
+        Restore
+      </button>
+    </li>
+    }
+  </ul>
+</section>
+}
 }

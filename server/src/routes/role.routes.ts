@@ -15,9 +15,11 @@ export interface NameInput {
   body: z.infer<typeof roleName>;
 }
 
-export interface RenameInput extends NameInput {
+export interface RoleInput {
   params: z.infer<typeof roleParams>;
 }
+
+export type RenameInput = NameInput & RoleInput;
 
 const rightsParams = z.strictObject({ roleId: z.string().max(100), module: z.enum(MODULES) });
 const rightsBody = z.strictObject({ actions: z.array(z.enum(ACTIONS)).max(ACTIONS.length) });
@@ -36,6 +38,18 @@ export function roleRoutes(controller: RoleController): Router {
     requireRight('edit', 'roles'),
     validate({ params: roleParams, body: roleName }),
     controller.rename,
+  );
+  router.delete(
+    '/:roleId',
+    requireRight('delete', 'roles'),
+    validate({ params: roleParams }),
+    controller.remove,
+  );
+  router.post(
+    '/:roleId/restore',
+    requireRight('edit', 'roles'),
+    validate({ params: roleParams }),
+    controller.restore,
   );
   router.put(
     '/:roleId/rights/:module',

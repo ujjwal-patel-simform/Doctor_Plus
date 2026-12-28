@@ -1,12 +1,14 @@
 import type { RequestHandler, Response } from 'express';
-import type { NameInput, RenameInput, RightsInput } from '../routes/role.routes.js';
+import type { NameInput, RenameInput, RightsInput, RoleInput } from '../routes/role.routes.js';
 import type { RoleService } from '../services/role.service.js';
 
 const REFUSALS = {
+  admin_cannot_be_deleted: 'Admin cannot be deleted.',
   admin_name_fixed: 'Admin cannot be renamed.',
   admin_rights_fixed: 'Admin’s rights cannot be changed.',
   name_taken: 'That name is already used by a Role.',
   prescriptions_doctor_only: 'Only a Doctor can write prescriptions.',
+  role_held: 'A User still holds that Role, so it cannot be deleted.',
 };
 
 /** Answers with the Role, or with why there is none. */
@@ -35,12 +37,22 @@ export const roleController = (service: RoleService) => {
     send(res, await service.rename(params.roleId, body.name));
   };
 
+  const remove: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as RoleInput;
+    send(res, await service.remove(params.roleId));
+  };
+
+  const restore: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as RoleInput;
+    send(res, await service.restore(params.roleId));
+  };
+
   const setRights: RequestHandler = async (_req, res) => {
     const { params, body } = res.locals['input'] as RightsInput;
     send(res, await service.setRights(params.roleId, params.module, body.actions));
   };
 
-  return { list, add, rename, setRights };
+  return { list, add, rename, remove, restore, setRights };
 };
 
 export type RoleController = ReturnType<typeof roleController>;

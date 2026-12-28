@@ -45,6 +45,21 @@ export const roleService = (repository: RoleRepository) => ({
     return typeof result === 'object' ? describe(result) : result;
   },
 
+  /** Keeps the Role's name and ticks. Undefined when there is no such Role to delete. */
+  async remove(id: string) {
+    const result = await repository.softDelete(id, (role, held) => {
+      if (role.builtIn === 'admin') return 'admin_cannot_be_deleted';
+      return held ? 'role_held' : undefined;
+    });
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /** Brings back a deleted Role. Undefined when there is no such Role. */
+  async restore(id: string) {
+    const result = await repository.restore(id);
+    return result && describe(result);
+  },
+
   /**
    * Replaces the four actions of one Role and Module. Undefined when there is no
    * such Role, or it is deleted.

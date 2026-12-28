@@ -594,3 +594,148 @@ describe('PATCH /api/roles/:roleId', () => {
     expect((await sessionOf(app, 'manager')).role.name).toBe('Manager');
   });
 });
+
+describe('deleting and restoring a Role', () => {
+  async function setUp() {
+    const dir = await tempDir();
+    const app = await appOn(dir);
+    const { agent } = await signedIn(app, 'admin');
+    const nurse = (await agent.post('/api/roles').send({ name: 'Nurse' })).body as { id: string };
+    await agent.put(`/api/roles/${nurse.id}/rights/patients`).send({ actions: ['view', 'edit'] });
+    const roles = (await agent.get('/api/roles')).body.roles as { id: string; builtIn: string }[];
+    const idOf = (builtIn: string) => roles.find((role) => role.builtIn === builtIn)!.id;
+    const remove = (id: string) => agent.delete(`/api/roles/${id}`);
+    const restore = (id: string) => agent.post(`/api/roles/${id}/restore`);
+    const listed = async (on: Express, id: string) =>
+      (await rolesOf(on)).find((role) => role['id'] === id);
+    return { dir, app, agent, nurse, idOf, remove, restore, listed };
+  }
+
+  it('keeps a deleted Role with its name and ticks, also after a restart', async () => {
+    const { dir, nurse, remove, listed } = await setUp();
+
+    const response = await remove(nurse.id);
+
+    const deleted = {
+      id: nurse.id,
+      builtIn: null,
+      name: 'Nurse',
+      deleted: true,
+      rights: expect.objectContaining({ patients: ['view', 'edit'] }),
+    };
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(deleted);
+    expect(await listed(await appOn(dir), nurse.id)).toEqual(deleted);
+  });
+
+  it('refuses while a User holds the Role', async () => {
+    const { app, idOf, remove, listed } = await setUp();
+
+    const response = await remove(idOf('manager'));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'role_held',
+      message: 'A User still holds that Role, so it cannot be deleted.',
+    });
+    expect(await listed(app, idOf('manager'))).toMatchObject({ deleted: false });
+    expect((await sessionOf(app, 'manager')).rights).toEqual(MANAGER_RIGHTS);
+  });
+
+  it('refuses to delete Admin', async () => {
+    const { app, idOf, remove } = await setUp();
+
+    const response = await remove(idOf('admin'));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'admin_cannot_be_deleted',
+      message: 'Admin cannot be deleted.',
+    });
+    expect((await sessionOf(app, 'admin')).rights).toEqual(ADMIN_RIGHTS);
+  });
+
+  it('restores a deleted Role with its ticks as they were', async () => {
+    const { dir, nurse, remove, restore, listed } = await setUp();
+    await remove(nurse.id);
+
+    const response = await restore(nurse.id);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      name: 'Nurse',
+      deleted: false,
+      rights: { patients: ['view', 'edit'] },
+    });
+    expect(await listed(await appOn(dir), nurse.id)).toEqual(response.body);
+  });
+
+  it('answers with a Role that is not deleted when asked to restore it', async () => {
+    const { nurse, restore } = await setUp();
+
+    const response = await restore(nurse.id);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ name: 'Nurse', deleted: false });
+  });
+
+  it('answers 404 for a Role that does not exist, or is already deleted', async () => {
+    const { nurse, remove, restore } = await setUp();
+    await remove(nurse.id);
+
+    for (const response of [
+      await remove(nurse.id),
+      await remove('nobody'),
+      await restore('nobody'),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('not_found');
+    }
+  });
+
+  it("does not let a deleted Role's name be used for another Role", async () => {
+    const { agent, nurse, idOf, remove } = await setUp();
+    await remove(nurse.id);
+
+    const added = await agent.post('/api/roles').send({ name: 'nurse' });
+    const renamed = await agent.patch(`/api/roles/${idOf('manager')}`).send({ name: 'NURSE' });
+
+    expect(added.body.error.code).toBe('name_taken');
+    expect(renamed.body.error.code).toBe('name_taken');
+  });
+
+  it('does not recreate a deleted built-in Role at the next start', async () => {
+    const { dir, idOf, remove } = await setUp();
+    // No route changes a User's Role yet, so free Manager by hand.
+    await edit(dir, 'users', (user) =>
+      user['username'] === 'manager' ? { ...user, roleId: undefined } : user,
+    );
+    expect((await remove(idOf('manager'))).status).toBe(200);
+
+    const app = await appOn(dir);
+
+    const managers = (await rolesOf(app)).filter((role) => role['builtIn'] === 'manager');
+    expect(managers).toEqual([expect.objectContaining({ id: idOf('manager'), deleted: true })]);
+    expect((await sessionOf(app, 'manager')).role).toBeNull();
+  });
+
+  it('needs a session', async () => {
+    const { app, nurse } = await setUp();
+
+    expect((await request(app).delete(`/api/roles/${nurse.id}`)).status).toBe(401);
+    expect((await request(app).post(`/api/roles/${nurse.id}/restore`)).status).toBe(401);
+  });
+
+  it.each(['manager', 'meera'])('refuses %s', async (username) => {
+    const { app, nurse, remove, listed } = await setUp();
+    const { agent } = await signedIn(app, username);
+
+    const deleting = await agent.delete(`/api/roles/${nurse.id}`);
+    expect(await listed(app, nurse.id)).toMatchObject({ deleted: false });
+    await remove(nurse.id);
+    const restoring = await agent.post(`/api/roles/${nurse.id}/restore`);
+
+    expect([deleting.status, restoring.status]).toEqual([403, 403]);
+    expect(await listed(app, nurse.id)).toMatchObject({ deleted: true });
+  });
+});

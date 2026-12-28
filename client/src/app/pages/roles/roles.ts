@@ -1,5 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, computed, inject, signal, viewChildren } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChildren,
+} from '@angular/core';
 import { ACTIONS, Action, ApiService, MODULES, Module, Role } from '../../core/api.service';
 import { messageFor } from '../../core/error.interceptor';
 
@@ -36,10 +45,14 @@ export class Roles {
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
 
   private saving = { add: false, rename: false };
+  /** The Roles being deleted or restored. */
+  private readonly moving = new Set<string>();
+  private readonly injector = inject(Injector);
 
   protected readonly addError = signal<string | null>(null);
   private readonly renameError = signal<{ roleId: string; message: string } | null>(null);
   protected readonly tabs = computed(() => this.roles().filter((role) => !role.deleted));
+  protected readonly deleted = computed(() => this.roles().filter((role) => role.deleted));
   protected readonly selected = computed(
     () => this.tabs().find((role) => role.id === this.chosen()) ?? this.tabs()[0],
   );
@@ -155,6 +168,53 @@ export class Roles {
         this.renameError.set({ roleId: role.id, message: reason(error) });
       },
     });
+  }
+
+  /** Deletes the Role once Admin confirms. Failures show in the pop-up notice. */
+  protected remove(role: Role): void {
+    if (this.moving.has(role.id)) return;
+    const question = `Delete the Role “${role.name}”? Its name and ticks are kept, and you can restore it.`;
+    if (!window.confirm(question)) return;
+    this.moving.add(role.id);
+    this.api.deleteRole(role.id).subscribe({
+      next: () => {
+        this.moving.delete(role.id);
+        // Only the flag: the answer's rights may be older than a tick's.
+        this.roles.update((roles) =>
+          roles.map((r) => (r.id === role.id ? { ...r, deleted: true } : r)),
+        );
+        if (this.chosen() === role.id) this.chosen.set(null);
+        this.keepFocus();
+      },
+      error: () => this.moving.delete(role.id),
+    });
+  }
+
+  /** Brings the Role back and opens its tab. */
+  protected restore(role: Role): void {
+    if (this.moving.has(role.id)) return;
+    this.moving.add(role.id);
+    this.api.restoreRole(role.id).subscribe({
+      next: (restored) => {
+        this.moving.delete(role.id);
+        this.roles.update((roles) => roles.map((r) => (r.id === role.id ? restored : r)));
+        this.select(restored);
+        this.keepFocus();
+      },
+      error: () => this.moving.delete(role.id),
+    });
+  }
+
+  /** The button pressed goes with its Role, so the focus it had moves to the open tab. */
+  private keepFocus(): void {
+    afterNextRender(
+      () => {
+        if (document.activeElement !== document.body) return;
+        const open = this.tabs().findIndex((role) => role.id === this.selected()?.id);
+        this.tabButtons()[open]?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   /** Arrow keys, Home and End move between tabs, and open the one they reach. */

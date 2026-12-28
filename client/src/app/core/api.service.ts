@@ -76,6 +76,15 @@ export class ApiService {
     return this.http.patch<Role>(`/api/roles/${roleId}`, { name }, shownByCaller());
   }
 
+  /** Keeps the Role's name and ticks, so that it can be restored. */
+  deleteRole(roleId: string): Observable<Role> {
+    return this.http.delete<Role>(`/api/roles/${roleId}`);
+  }
+
+  restoreRole(roleId: string): Observable<Role> {
+    return this.http.post<Role>(`/api/roles/${roleId}/restore`, {});
+  }
+
   /** Replaces the four actions of one Role and Module. */
   setRights(roleId: string, module: Module, actions: Action[]): Observable<Role> {
     return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, { actions });
