@@ -169,3 +169,79 @@ describe('without a session', () => {
     expect(response.status).toBe(200);
   });
 });
+
+describe('signing out', () => {
+  const signOut = (app: Express, cookie: string) =>
+    request(app).delete('/api/session').set('Cookie', cookie.split(';')[0] ?? '');
+
+  it('ends that session and clears the cookie', async () => {
+    const app = await appOn(await tempDir());
+    const cookie = cookieOf(await signIn(app, 'meera'));
+
+    const response = await signOut(app, cookie);
+
+    expect(response.status).toBe(204);
+    expect(cookieOf(response)).toContain('session=;');
+    expect(cookieOf(response)).toContain('Expires=Thu, 01 Jan 1970');
+    expect((await readSession(app, cookie)).status).toBe(401);
+  });
+
+  it("leaves the User's other sessions alone", async () => {
+    const app = await appOn(await tempDir());
+    const here = cookieOf(await signIn(app, 'meera'));
+    const elsewhere = cookieOf(await signIn(app, 'meera'));
+
+    await signOut(app, here);
+
+    expect((await readSession(app, elsewhere)).status).toBe(200);
+  });
+
+  it.each(['', 'session=made-up'])('succeeds without a session, for %j', async (cookie) => {
+    const response = await signOut(await appOn(await tempDir()), cookie);
+
+    expect(response.status).toBe(204);
+  });
+});
+
+describe('a session', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  function clock() {
+    let time = Date.parse('2026-03-01T08:00:00Z');
+    return { now: () => new Date(time), pass: (ms: number) => (time += ms) };
+  }
+
+  it('is refused 12 hours after sign-in, however much it was used', async () => {
+    const { now, pass } = clock();
+    const app = await appOn(await tempDir(), { now });
+    const cookie = cookieOf(await signIn(app, 'meera'));
+
+    for (let hour = 1; hour < 12; hour++) {
+      pass(HOUR);
+      expect((await readSession(app, cookie)).status).toBe(200);
+    }
+    pass(HOUR - 1);
+    expect((await readSession(app, cookie)).status).toBe(200);
+    pass(1);
+    const response = await readSession(app, cookie);
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('unauthenticated');
+  });
+
+  it('is removed once expired, at the next sign-in', async () => {
+    const dir = await tempDir();
+    const { now, pass } = clock();
+    const app = await appOn(dir, { now });
+    const stored = async () =>
+      JSON.parse(await readFile(join(dir, 'sessions.json'), 'utf8')) as unknown[];
+    await signIn(app, 'meera');
+    pass(HOUR);
+    await signIn(app, 'admin');
+
+    pass(11 * HOUR);
+    await signIn(app, 'manager');
+
+    expect(await stored()).toHaveLength(2);
+  });
+});

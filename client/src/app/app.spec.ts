@@ -137,4 +137,41 @@ describe('signing in', () => {
     );
     expect(app.find<HTMLButtonElement>('form button')?.disabled).toBe(false);
   });
+
+  async function onStatusPage() {
+    const app = await open('/');
+    await app.signedIn();
+    const health = await app.request('GET', '/api/health');
+    return { ...app, health };
+  }
+
+  it('takes the User to the login page from the Sign out button', async () => {
+    const app = await onStatusPage();
+    app.health.flush({ status: 'ok', storage: 'ok' });
+    await app.shows(() => expect(app.find('app-sidebar .sign-out')).not.toBeNull());
+
+    app.find<HTMLButtonElement>('app-sidebar .sign-out')!.click();
+    (await app.request('DELETE', '/api/session')).flush(null, {
+      status: 204,
+      statusText: 'No Content',
+    });
+    await app.signedOut(); // The login page asks.
+
+    await app.onLoginPage();
+    expect(app.router.url).toBe('/login');
+  });
+
+  it('sends the User to the login page when a request finds the session has ended', async () => {
+    const app = await onStatusPage();
+
+    app.health.flush(
+      { error: { code: 'unauthenticated', message: 'Sign in to continue.' } },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    await app.signedOut(); // The login page asks.
+
+    await app.onLoginPage();
+    expect(app.router.url).toBe('/login');
+    expect(app.find('.toast')).toBeNull();
+  });
 });

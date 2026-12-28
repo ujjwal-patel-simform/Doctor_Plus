@@ -21,6 +21,7 @@ const store = await openStore({ dir, seed });
 const app = await createApp(store, {
   startingPassword: process.env['STARTING_PASSWORD'],
   production: process.env['NODE_ENV'] === 'production',
+  now: () => new Date(),
 });
 
 app.listen(port, host, (error) => {

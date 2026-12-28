@@ -1,18 +1,26 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
+import { SESSION_URL } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
 /** Not being signed in, and a wrong username or password, are shown by the login page. */
 const QUIET = new Set<unknown>(['unauthenticated', 'invalid_credentials']);
 
 /**
- * Shows failed requests to the user, then passes the error on to the caller.
+ * Shows failed requests to the user, and sends them to the login page when their
+ * session has ended. Then passes the error on to the caller.
  */
 export const errorInterceptor: HttpInterceptorFn = (request, next) => {
   const notice = inject(ErrorNotice);
+  const router = inject(Router);
   return next(request).pipe(
     catchError((error: HttpErrorResponse) => {
+      // The session routes' own 401s are handled by the guards and the login page.
+      if (error.status === 401 && request.url !== SESSION_URL) {
+        void router.navigateByUrl('/login');
+      }
       if (!QUIET.has(codeOf(error))) {
         notice.show(messageFor(error));
       }

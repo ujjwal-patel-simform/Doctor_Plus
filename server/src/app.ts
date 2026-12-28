@@ -16,18 +16,20 @@ import { userService } from './services/user.service.js';
 export interface AppOptions {
   startingPassword: string | undefined;
   production: boolean;
+  /** The current time. Sessions expire by it. */
+  now: () => Date;
 }
 
 export async function createApp(
   store: Store<'users' | 'sessions'>,
-  { startingPassword, production }: AppOptions,
+  { startingPassword, production, now }: AppOptions,
 ): Promise<Express> {
   if (!startingPassword) {
     throw new Error('Set the STARTING_PASSWORD environment variable. See the README.');
   }
   const users = userRepository(store);
   if (!production) await userService(users).createFirstUsers(startingPassword);
-  const sessions = await sessionService(users, sessionRepository(store));
+  const sessions = await sessionService(users, sessionRepository(store), now);
 
   const app = express();
   app.disable('x-powered-by');

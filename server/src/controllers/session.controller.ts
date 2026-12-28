@@ -1,10 +1,12 @@
 import type { RequestHandler } from 'express';
 import type { Credentials } from '../routes/session.routes.js';
 import { currentUser, unauthenticated } from '../middleware/require-session.js';
-import { SESSION_COOKIE } from '../middleware/session-cookie.js';
+import { SESSION_COOKIE, sessionToken } from '../middleware/session-cookie.js';
 import type { SessionService } from '../services/session.service.js';
 
 export const sessionController = (service: SessionService, production: boolean) => {
+  const cookie = { httpOnly: true, sameSite: 'strict', secure: production } as const;
+
   const create: RequestHandler = async (_req, res) => {
     const { username, password } = (res.locals['input'] as { body: Credentials }).body;
     const session = await service.signIn(username, password);
@@ -14,11 +16,7 @@ export const sessionController = (service: SessionService, production: boolean) 
       });
       return;
     }
-    res.cookie(SESSION_COOKIE, session.token, {
-      httpOnly: true,
-      sameSite: 'strict',
-      secure: production,
-    });
+    res.cookie(SESSION_COOKIE, session.token, cookie);
     res.json({ username: session.username });
   };
 
@@ -28,7 +26,13 @@ export const sessionController = (service: SessionService, production: boolean) 
     res.json(user);
   };
 
-  return { create, get };
+  const remove: RequestHandler = async (req, res) => {
+    const token = sessionToken(req);
+    if (token) await service.signOut(token);
+    res.clearCookie(SESSION_COOKIE, cookie).status(204).end();
+  };
+
+  return { create, get, remove };
 };
 
 export type SessionController = ReturnType<typeof sessionController>;

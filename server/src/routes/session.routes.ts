@@ -15,5 +15,6 @@ export function sessionRoutes(controller: SessionController): Router {
   const router = Router();
   router.post('/session', validate({ body: credentials }), controller.create);
   router.get('/session', controller.get);
+  router.delete('/session', controller.remove);
   return router;
 }

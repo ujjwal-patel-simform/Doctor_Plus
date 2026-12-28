@@ -12,6 +12,8 @@ export interface Health {
   time: string;
 }
 
+export const SESSION_URL = '/api/session';
+
 /** Every call to the API goes through here. */
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -23,10 +25,14 @@ export class ApiService {
 
   /** Answers 401 when signed out. */
   session(): Observable<Session> {
-    return this.http.get<Session>('/api/session');
+    return this.http.get<Session>(SESSION_URL);
+  }
+
+  signOut(): Observable<void> {
+    return this.http.delete<void>(SESSION_URL);
   }
 
   signIn(username: string, password: string): Observable<Session> {
-    return this.http.post<Session>('/api/session', { username, password });
+    return this.http.post<Session>(SESSION_URL, { username, password });
   }
 }

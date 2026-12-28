@@ -12,15 +12,19 @@ main {
   padding: clamp(18px, 3vw, 38px);
 }
 
-.theme {
+.theme,
+.sign-out {
   min-height: t.$tap;
   border: 0;
   background: none;
   color: inherit;
   font-weight: 700;
   text-decoration: underline;
-  text-transform: capitalize;
   cursor: pointer;
+}
+
+.theme {
+  text-transform: capitalize;
 }
 
 @media (max-width: t.$phone) {
