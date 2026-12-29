@@ -15,13 +15,11 @@ export interface User {
   status?: 'active' | 'disabled';
   /** A deleted User is kept, and can be restored. */
   deleted?: boolean;
-  /** This and the five below are a Doctor's. They stay if the Role changes. */
+  /** This and the three below are a Doctor's. They stay if the Role changes. */
   registrationNo?: string;
   speciality?: string;
   qualification?: string;
   fee?: number | null;
-  clinicName?: string;
-  clinicAddress?: string;
   /** Changes each time the logo file does. A User without one has no logo. */
   logoVersion?: string;
   /** The id of who added them. A User stored before this was recorded has none. */
@@ -36,7 +34,7 @@ export interface User {
 
 export type DoctorDetails = Pick<
   User,
-  'registrationNo' | 'speciality' | 'qualification' | 'fee' | 'clinicName' | 'clinicAddress'
+  'registrationNo' | 'speciality' | 'qualification' | 'fee'
 >;
 
 /** What a sample User is given if stored without it. */

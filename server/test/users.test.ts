@@ -14,8 +14,6 @@ const NO_DETAILS = {
   speciality: '',
   qualification: '',
   fee: null,
-  clinicName: '',
-  clinicAddress: '',
   logoVersion: '',
 };
 
@@ -701,8 +699,6 @@ describe('Doctor details', () => {
     speciality: 'Paediatrics',
     qualification: 'MBBS, MD',
     fee: 600,
-    clinicName: 'Rao Child Clinic',
-    clinicAddress: '12 MG Road, Pune',
   };
   async function withDoctor() {
     const context = await setUp();
@@ -779,8 +775,6 @@ describe('Doctor details', () => {
     ['registrationNo', 50],
     ['speciality', 100],
     ['qualification', 100],
-    ['clinicName', 100],
-    ['clinicAddress', 300],
   ])('limits the %s to %i characters', async (field, length) => {
     const { edit } = await withDoctor();
     await edit({ [field]: 'a'.repeat(length) }).expect(200);

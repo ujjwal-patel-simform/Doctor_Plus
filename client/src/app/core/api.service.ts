@@ -56,13 +56,11 @@ export interface User {
   roleId: string | null;
   status: 'active' | 'disabled';
   deleted: boolean;
-  /** This and the five below are a Doctor's, and are kept if the Role changes. */
+  /** This and the three below are a Doctor's, and are kept if the Role changes. */
   registrationNo: string;
   speciality: string;
   qualification: string;
   fee: number | null;
-  clinicName: string;
-  clinicAddress: string;
   /** Changes with the logo. Blank for a User without one. */
   logoVersion: string;
   /** Null when it was not recorded. */
@@ -75,9 +73,7 @@ type DoctorField =
   | 'registrationNo'
   | 'speciality'
   | 'qualification'
-  | 'fee'
-  | 'clinicName'
-  | 'clinicAddress';
+  | 'fee';
 
 /** What is filled in to add a User. The server checks it. */
 export type NewUser = Record<

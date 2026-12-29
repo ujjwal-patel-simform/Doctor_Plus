@@ -154,8 +154,6 @@ describe('Users page', () => {
     'Speciality (optional)',
     'Qualification (optional)',
     'Fee (optional)',
-    'Clinic name (optional)',
-    'Clinic address (optional)',
     'Logo (optional)',
   ];
   /** The labels of the fields that are not hidden. */
@@ -522,8 +520,6 @@ describe('Users page', () => {
     speciality: 'Paediatrics',
     qualification: 'MBBS',
     fee: '600',
-    clinicName: 'Rao Child Clinic',
-    clinicAddress: '12 MG Road',
   };
   const fillDetails = (app: { fill: (values: Record<string, string>) => void }) =>
     app.fill(

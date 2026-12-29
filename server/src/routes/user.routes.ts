@@ -51,8 +51,6 @@ const newUser = z.strictObject({
   speciality: optional(100),
   qualification: optional(100),
   fee,
-  clinicName: optional(100),
-  clinicAddress: optional(300),
 });
 
 /** The status is not edited here, so it is left out. */

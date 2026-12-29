@@ -40,12 +40,11 @@ function describe(user: Entity<User>, all: Entity<User>[]) {
   const lastUpdated = by && user.lastUpdatedAt ? { at: user.lastUpdatedAt, by } : null;
   const { id, username, name = '', email = '', phone = '', roleId = null } = user;
   const { registrationNo = '', speciality = '', qualification = '', fee = null } = user;
-  const { clinicName = '', clinicAddress = '' } = user;
   const { logoVersion = '' } = user;
   const { status = 'active', deleted = false } = user;
   return {
     ...{ id, username, name, email, phone, roleId, status, deleted },
-    ...{ registrationNo, speciality, qualification, fee, clinicName, clinicAddress, logoVersion },
+    ...{ registrationNo, speciality, qualification, fee, logoVersion },
     ...{ addedBy, lastUpdated },
   };
 }
@@ -176,8 +175,6 @@ const DOCTOR_FIELDS = new Set<string>([
   'speciality',
   'qualification',
   'fee',
-  'clinicName',
-  'clinicAddress',
 ] satisfies (keyof DoctorDetails)[]);
 
 /**

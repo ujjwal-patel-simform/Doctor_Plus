@@ -184,36 +184,6 @@
       <p id="user-fee-error" class="error" role="alert">{{ message }}</p>
       }
     </div>
-    <div>
-      <label for="user-clinic-name">Clinic name <span class="muted">(optional)</span></label>
-      <input
-        id="user-clinic-name"
-        name="clinicName"
-        [value]="user?.clinicName ?? ''"
-        maxlength="100"
-        autocomplete="off"
-        [attr.aria-invalid]="errors().clinicName ? 'true' : null"
-        [attr.aria-describedby]="errors().clinicName ? 'user-clinic-name-error' : null"
-      />
-      @if (errors().clinicName; as message) {
-      <p id="user-clinic-name-error" class="error" role="alert">{{ message }}</p>
-      }
-    </div>
-    <div>
-      <label for="user-clinic-address">Clinic address <span class="muted">(optional)</span></label>
-      <input
-        id="user-clinic-address"
-        name="clinicAddress"
-        [value]="user?.clinicAddress ?? ''"
-        maxlength="300"
-        autocomplete="off"
-        [attr.aria-invalid]="errors().clinicAddress ? 'true' : null"
-        [attr.aria-describedby]="errors().clinicAddress ? 'user-clinic-address-error' : null"
-      />
-      @if (errors().clinicAddress; as message) {
-      <p id="user-clinic-address-error" class="error" role="alert">{{ message }}</p>
-      }
-    </div>
     <div class="whole">
       <label for="user-logo">Logo <span class="muted">(optional)</span></label>
       @if (user?.logoVersion) {
