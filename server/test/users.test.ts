@@ -16,6 +16,7 @@ const NO_DETAILS = {
   fee: null,
   clinicName: '',
   clinicAddress: '',
+  logoVersion: '',
 };
 
 async function signedIn(app: Express, username: string) {

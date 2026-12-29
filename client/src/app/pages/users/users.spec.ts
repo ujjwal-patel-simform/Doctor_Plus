@@ -94,6 +94,7 @@ describe('Users page', () => {
     const save = () => element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     const posts = () => server.match((request) => request.method === 'POST');
     const puts = () => server.match((request) => request.method === 'PUT');
+    const deletes = () => server.match((request) => request.method === 'DELETE');
     /** The one request of this kind that the page has sent. */
     const only = async (requests: typeof posts) => {
       let found: ReturnType<typeof posts> = [];
@@ -121,7 +122,7 @@ describe('Users page', () => {
     return {
       ...{ router, element, all, shows, rows, links, button, field, fill },
       ...{ openForm, save, posts, sent, errorOf },
-      ...{ edited, editButton, openEdit },
+      ...{ edited, editButton, openEdit, puts, deletes },
     };
   }
 
@@ -147,6 +148,7 @@ describe('Users page', () => {
     'Fee (optional)',
     'Clinic name (optional)',
     'Clinic address (optional)',
+    'Logo (optional)',
   ];
   /** The labels of the fields that are not hidden. */
   const labels = (app: { all: (selector: string) => Element[] }) =>
@@ -505,7 +507,7 @@ describe('Users page', () => {
     };
     const app = await open('/users', undefined, [...USERS, meera]);
     await app.openEdit('Meera Shah');
-    const values = () => DOCTOR_LABELS.map((label) => app.field(label).value);
+    const values = () => DOCTOR_LABELS.slice(0, -1).map((label) => app.field(label).value);
     const stored = Object.values({ ...DETAILS, fee: '0' });
     expect(labels(app)).toContain('Registration no.');
     expect(values()).toEqual(stored);
@@ -529,5 +531,129 @@ describe('Users page', () => {
       expect(app.errorOf('Registration no.')).toBe('Enter a registration no.'),
     );
     expect(app.all('[role="alert"]')).toHaveLength(1);
+  });
+
+  const MEERA = {
+    ...user('Meera Shah', 'meera', 'r2'),
+    ...{ ...DETAILS, fee: 600, logoVersion: 'v1' },
+  };
+  const png = new File(['png'], 'logo.png', { type: 'image/png' });
+  /** Picks a file as a user would. jsdom does not let a test set `files`. */
+  const pickLogo = (app: { field: (label: string) => Element }, file: File) =>
+    Object.defineProperty(app.field('Logo'), 'files', { value: [file], configurable: true });
+  const logo = (app: { element: HTMLElement }) => app.element.querySelector('form img');
+
+  async function openMeera(logoVersion = 'v1') {
+    const app = await open('/users', undefined, [...USERS, { ...MEERA, logoVersion }]);
+    await app.openEdit('Meera Shah');
+    return app;
+  }
+
+  it('shows a Doctor’s logo', async () => {
+    const app = await openMeera();
+
+    expect(logo(app)?.getAttribute('src')).toBe('/api/users/meera/logo?v=v1');
+    expect(logo(app)?.getAttribute('alt')).toBe('Current logo of Meera Shah');
+    expect(app.field('Logo').getAttribute('accept')).toBe('.jpg,.jpeg,.png');
+  });
+
+  it('shows no logo, and nothing to remove, for a Doctor without one', async () => {
+    const app = await openMeera('');
+
+    expect(logo(app)).toBeNull();
+    expect(app.field('Remove the logo')).toBeUndefined();
+  });
+
+  it('uploads the chosen logo after saving the details', async () => {
+    const app = await openMeera();
+    pickLogo(app, png);
+
+    app.save();
+    const details = await app.edited();
+    expect(Object.keys(details.request.body as object)).not.toContain('logo');
+    details.flush(MEERA);
+    const upload = await app.edited();
+
+    expect(upload.request.url).toBe('/api/users/meera/logo');
+    expect(upload.request.body).toBe(png);
+    expect(upload.request.headers.get('Content-Type')).toBe('application/octet-stream');
+    upload.flush({ ...MEERA, logoVersion: 'v2' });
+    await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
+    app.editButton('Meera Shah').click();
+    await app.shows(() => expect(logo(app)?.getAttribute('src')).toContain('v=v2'));
+  });
+
+  it('removes the logo on saving, when that is ticked', async () => {
+    const app = await openMeera();
+    (app.field('Remove the logo') as HTMLInputElement).checked = true;
+
+    app.save();
+    const details = await app.edited();
+    expect(Object.keys(details.request.body as object)).not.toContain('removeLogo');
+    details.flush(MEERA);
+    let removals: ReturnType<typeof app.posts> = [];
+    await vi.waitFor(() => expect((removals = app.deletes())).toHaveLength(1));
+
+    expect(removals[0]!.request.url).toBe('/api/users/meera/logo');
+    removals[0]!.flush({ ...MEERA, logoVersion: '' });
+    await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
+  });
+
+  it('adds a Doctor with a logo, and keeps the form open if the logo is refused', async () => {
+    const app = await open('/users');
+    document.body.append(app.element);
+    await app.openForm();
+    app.fill(NEW);
+    choose(app, 'r2');
+    await app.shows(() => expect(labels(app)).toContain('Registration no.'));
+    fillDetails(app);
+    pickLogo(app, png);
+    app.save();
+    const added = { ...MEERA, id: 'u9', name: 'Ravi Shah', logoVersion: '' };
+    (await app.sent()).flush(added, { status: 201, statusText: 'Created' });
+    const upload = await app.edited();
+    expect(upload.request.url).toBe('/api/users/u9/logo');
+
+    refused(upload, 'logo_too_large', 'Choose a logo of 2 MB or less.');
+
+    await app.shows(() => {
+      expect(app.errorOf('Logo')).toBe('Choose a logo of 2 MB or less.');
+      expect(document.activeElement).toBe(app.field('Logo'));
+    });
+    expect(app.rows()).toHaveLength(3);
+    expect(app.element.querySelector('#user-form')?.textContent).toBe('Edit Ravi Shah');
+    expect(app.element.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'Ravi Shah was added.',
+    );
+
+    // Saving again edits the User just added, rather than adding another.
+    app.save();
+    expect((await app.edited()).request.url).toBe('/api/users/u9');
+    app.element.remove();
+  });
+
+  it('shows the saved details when an edit’s logo is refused', async () => {
+    const app = await openMeera();
+    pickLogo(app, png);
+    app.save();
+    (await app.edited()).flush({ ...MEERA, name: 'Meera S' });
+
+    refused(await app.edited(), 'logo_type', 'Choose a JPG or PNG image.');
+
+    await app.shows(() => expect(app.errorOf('Logo')).toBe('Choose a JPG or PNG image.'));
+    expect(app.element.querySelector('#user-form')?.textContent).toBe('Edit Meera S');
+  });
+
+  it('does not upload a logo for another Role', async () => {
+    const app = await openMeera();
+    pickLogo(app, png);
+    choose(app, 'r3');
+    await app.shows(() => expect(labels(app)).not.toContain('Registration no.'));
+
+    app.save();
+    (await app.edited()).flush({ ...MEERA, roleId: 'r3' });
+
+    await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
+    expect(app.puts()).toHaveLength(0);
   });
 });

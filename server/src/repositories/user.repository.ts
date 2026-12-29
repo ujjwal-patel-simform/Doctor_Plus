@@ -19,6 +19,8 @@ export interface User {
   fee?: number | null;
   clinicName?: string;
   clinicAddress?: string;
+  /** Changes each time the logo file does. A User without one has no logo. */
+  logoVersion?: string;
 }
 
 export type DoctorDetails = Pick<
@@ -65,14 +67,14 @@ export const userRepository = (
       user: Entity<User>,
       users: Entity<User>[],
       roles: Entity<Role>[],
-    ) => Partial<User> | Refusal,
+    ) => Partial<User> | Refusal | Promise<Partial<User> | Refusal>,
   ) =>
     store.transaction(async (tx) => {
       const repository = tx.repository<User>('users');
       const all = await repository.list();
       const user = all.find((u) => u.id === id);
       if (!user) return undefined;
-      const result = change(user, all, await tx.repository<Role>('roles').list());
+      const result = await change(user, all, await tx.repository<Role>('roles').list());
       return typeof result === 'string' ? result : repository.update(id, result);
     }),
   /** Gives each named User those of their details that they are stored without. */

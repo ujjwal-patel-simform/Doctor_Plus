@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router, type ErrorRequestHandler } from 'express';
 import { z } from 'zod';
 import type { UserController } from '../controllers/user.controller.js';
 import { requireRight } from '../middleware/require-right.js';
@@ -57,6 +57,27 @@ const newUser = z.strictObject({
 const userDetails = newUser.omit({ status: true });
 const userParams = z.strictObject({ userId: z.string().max(100) });
 
+/** Anything but bytes, or nothing, is taken as an empty file. */
+const logoBytes = z.instanceof(Buffer).catch(Buffer.alloc(0));
+
+/** A logo is sent as the file itself. The service checks what it holds. */
+const logoBody = express.raw({ type: () => true, limit: 2 * 1024 * 1024 });
+
+const logoTooLarge: ErrorRequestHandler = (error, _req, res, next) => {
+  if ((error as { type?: unknown }).type !== 'entity.too.large') return next(error);
+  res
+    .status(413)
+    .json({ error: { code: 'logo_too_large', message: 'Choose a logo of 2 MB or less.' } });
+};
+
+export interface UserInput {
+  params: z.infer<typeof userParams>;
+}
+
+export interface LogoInput extends UserInput {
+  body: z.infer<typeof logoBytes>;
+}
+
 export interface NewUserInput {
   body: z.infer<typeof newUser>;
 }
@@ -75,6 +96,21 @@ export function userRoutes(controller: UserController): Router {
     requireRight('edit', 'users'),
     validate({ params: userParams, body: userDetails }),
     controller.edit,
+  );
+  router.get('/:userId/logo', validate({ params: userParams }), controller.logo);
+  router.put(
+    '/:userId/logo',
+    requireRight('edit', 'users'),
+    logoBody,
+    logoTooLarge,
+    validate({ params: userParams, body: logoBytes }),
+    controller.setLogo,
+  );
+  router.delete(
+    '/:userId/logo',
+    requireRight('edit', 'users'),
+    validate({ params: userParams }),
+    controller.removeLogo,
   );
   return router;
 }

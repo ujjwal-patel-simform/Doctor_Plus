@@ -1,5 +1,10 @@
 import type { RequestHandler, Response } from 'express';
-import type { EditUserInput, NewUserInput } from '../routes/user.routes.js';
+import type {
+  EditUserInput,
+  LogoInput,
+  NewUserInput,
+  UserInput,
+} from '../routes/user.routes.js';
 import type { UserService } from '../services/user.service.js';
 
 const REFUSALS = {
@@ -8,6 +13,8 @@ const REFUSALS = {
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',
   registration_required: 'Enter a registration no.',
+  not_doctor: 'Only a Doctor has a logo.',
+  logo_type: 'Choose a JPG or PNG image.',
 };
 
 /** Answers with the User, or with why there is none. */
@@ -15,7 +22,9 @@ function send(res: Response, user: object | keyof typeof REFUSALS | undefined, s
   if (!user) {
     res.status(404).json({ error: { code: 'not_found', message: 'That User was not found.' } });
   } else if (typeof user === 'string') {
-    res.status(409).json({ error: { code: user, message: REFUSALS[user] } });
+    res
+      .status(user === 'logo_type' ? 400 : 409)
+      .json({ error: { code: user, message: REFUSALS[user] } });
   } else {
     res.status(status).json(user);
   }
@@ -37,7 +46,28 @@ export const userController = (service: UserService) => {
     send(res, await service.edit(params.userId, body, editor.id));
   };
 
-  return { list, add, edit };
+  const setLogo: RequestHandler = async (_req, res) => {
+    const { params, body } = res.locals['input'] as LogoInput;
+    send(res, await service.setLogo(params.userId, body));
+  };
+
+  const removeLogo: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as UserInput;
+    send(res, await service.removeLogo(params.userId));
+  };
+
+  const logo: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as UserInput;
+    const found = await service.logo(params.userId);
+    if (!found) {
+      res.status(404).json({ error: { code: 'not_found', message: 'That logo was not found.' } });
+      return;
+    }
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.type(found.type).send(found.content);
+  };
+
+  return { list, add, edit, setLogo, removeLogo, logo };
 };
 
 export type UserController = ReturnType<typeof userController>;

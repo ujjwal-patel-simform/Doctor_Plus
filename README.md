@@ -37,6 +37,7 @@ npm run build
 - If the server dies or the disk fails partway through such a save, it is finished on the next request or start. Do not delete `.journal.json`.
 - Run only **one** server on a data folder. `.lock` stops a second one.
 - A table file that disappears is not recreated: the server refuses to start until it is restored.
+- A Doctor's logo is a file of its own, `logo-<user id>`, beside the tables.
 - `server/data` is not backed up by anything. Stop the server before copying it.
 
 ## Adding an API route

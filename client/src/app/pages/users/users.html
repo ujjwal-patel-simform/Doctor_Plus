@@ -203,6 +203,27 @@
       <p id="user-clinic-address-error" class="error" role="alert">{{ message }}</p>
       }
     </div>
+    <div class="whole">
+      <label for="user-logo">Logo <span class="muted">(optional)</span></label>
+      @if (user?.logoVersion) {
+      <img [src]="logoUrl(user!)" [alt]="'Current logo of ' + user!.name" />
+      <label class="tick"><input #removeLogo type="checkbox" /> Remove the logo</label>
+      }
+      <!-- No name, so that the file is not sent with the details. -->
+      <input
+        #logo
+        id="user-logo"
+        type="file"
+        accept=".jpg,.jpeg,.png"
+        [attr.aria-invalid]="errors().logo ? 'true' : null"
+        [attr.aria-describedby]="errors().logo ? 'user-logo-error' : 'user-logo-hint'"
+      />
+      @if (errors().logo; as message) {
+      <p id="user-logo-error" class="error" role="alert">{{ message }}</p>
+      } @else {
+      <p id="user-logo-hint" class="muted">JPG or PNG, up to 2 MB.</p>
+      }
+    </div>
   </fieldset>
   @if (errors().form; as message) {
   <p class="error whole" role="alert">{{ message }}</p>

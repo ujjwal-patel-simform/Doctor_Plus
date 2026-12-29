@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { LogoRepository } from '../repositories/logo.repository.js';
 import type { Entity } from '../repositories/repository.js';
 import type { Role, RoleRepository } from '../repositories/role.repository.js';
 import type {
@@ -6,6 +8,7 @@ import type {
   User,
   UserRepository,
 } from '../repositories/user.repository.js';
+import { imageType } from './image-type.js';
 import { hashPassword } from './password.js';
 import type { BuiltIn } from './rights.js';
 
@@ -19,16 +22,17 @@ const FIRST_USERS = new Map<
   ['meera', { builtIn: 'doctor', name: 'Dr Meera Shah', registrationNo: 'SAMPLE-101' }],
 ]);
 
-export type NewUser = Required<Omit<User, 'passwordHash'>>;
+export type NewUser = Required<Omit<User, 'passwordHash' | 'logoVersion'>>;
 
 /** A User as callers see them. Never holds the password hash. */
 function describe(user: Entity<User>) {
   const { id, username, name = '', email = '', phone = '', roleId = null } = user;
   const { registrationNo = '', speciality = '', qualification = '', fee = null } = user;
   const { clinicName = '', clinicAddress = '' } = user;
+  const { logoVersion = '' } = user;
   return {
     ...{ id, username, name, email, phone, roleId, status: user.status ?? 'active' },
-    ...{ registrationNo, speciality, qualification, fee, clinicName, clinicAddress },
+    ...{ registrationNo, speciality, qualification, fee, clinicName, clinicAddress, logoVersion },
   };
 }
 
@@ -36,7 +40,7 @@ type Refusal = 'username_taken' | 'email_taken' | 'role_unavailable' | 'registra
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
-const roleOf = (fields: { roleId: string }, roles: Entity<Role>[]) =>
+const roleOf = (fields: { roleId?: string }, roles: Entity<Role>[]) =>
   roles.find((role) => role.id === fields.roleId);
 
 const isDoctor = (role: Role | undefined) => role?.builtIn === 'doctor';
@@ -83,6 +87,7 @@ function toSave<Fields extends DoctorDetails & { roleId: string }>(
 export const userService = (
   users: UserRepository,
   roles: RoleRepository,
+  logos: LogoRepository,
   startingPassword: string,
 ) => ({
   async list() {
@@ -111,6 +116,42 @@ export const userService = (
       return refusal(fields, others, allRoles) ?? toSave(fields, allRoles);
     });
     return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /**
+   * Saves a Doctor's logo, replacing any they have. The content decides whether
+   * it is an image. Undefined when there is no such User.
+   */
+  async setLogo(id: string, content: Buffer) {
+    const result = await users.change<'logo_type' | 'not_doctor'>(
+      id,
+      async (user, _all, allRoles) => {
+        if (!imageType(content)) return 'logo_type';
+        if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
+        await logos.save(user.id, content);
+        return { logoVersion: randomUUID() };
+      },
+    );
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /** Undefined when there is no such User. */
+  async removeLogo(id: string) {
+    const result = await users.change<'not_doctor'>(id, async (user, _all, allRoles) => {
+      if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
+      await logos.remove(user.id);
+      return { logoVersion: '' };
+    });
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /** Undefined when there is no such User, or they have no logo. */
+  async logo(id: string) {
+    const user = await users.get(id);
+    if (!user?.logoVersion) return undefined;
+    const content = await logos.read(user.id);
+    const type = content && imageType(content);
+    return type ? { type, content } : undefined;
   },
 
   /** Creates the sample Users if there are no Users, and completes any stored without details. */

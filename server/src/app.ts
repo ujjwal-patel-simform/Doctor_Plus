@@ -8,6 +8,7 @@ import { requireRight } from './middleware/require-right.js';
 import { requireSession } from './middleware/require-session.js';
 import { healthRepository } from './repositories/health.repository.js';
 import type { Store } from './repositories/json-store.js';
+import { logoRepository } from './repositories/logo.repository.js';
 import { roleRepository } from './repositories/role.repository.js';
 import { sessionRepository } from './repositories/session.repository.js';
 import { userRepository } from './repositories/user.repository.js';
@@ -38,7 +39,7 @@ export async function createApp(
   const roles = roleRepository(store);
   const rolesService = roleService(roles);
   await rolesService.createBuiltInRoles();
-  const usersService = userService(users, roles, startingPassword);
+  const usersService = userService(users, roles, logoRepository(store), startingPassword);
   if (!production) await usersService.createFirstUsers();
   const sessions = await sessionService(users, roles, sessionRepository(store), now);
 

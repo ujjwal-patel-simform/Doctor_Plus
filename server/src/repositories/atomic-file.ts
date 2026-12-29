@@ -2,13 +2,17 @@ import { open, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /** Replaces a file in one step: after a crash it holds the old content or the new, never part of either. */
-export async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+export function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+  return writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+export async function writeFileAtomic(path: string, content: string | Buffer): Promise<void> {
   const temp = `${path}.${process.pid}.tmp`;
   try {
     // Owner-only: these files hold patient data.
     const file = await open(temp, 'w', 0o600);
     try {
-      await file.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+      await file.writeFile(content);
       await file.sync();
     } finally {
       await file.close();

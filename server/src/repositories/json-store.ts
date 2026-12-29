@@ -16,6 +16,8 @@ export interface Transaction<Name extends string> {
 }
 
 export interface Store<Name extends string> {
+  /** The data directory, for what is kept beside the tables. */
+  readonly dir: string;
   repository<T extends object>(table: Name): Repository<T>;
   transaction<R>(work: (tx: Transaction<Name>) => Promise<R>): Promise<R>;
   /** Throws if any table cannot be read. */
@@ -256,6 +258,7 @@ export async function openStore<S extends Seed>(options: {
   });
 
   return {
+    dir,
     repository<T extends object>(table: Name): Repository<T> {
       const run = <R>(use: (repo: Repository<T>) => Promise<R>) =>
         transaction((tx) => use(tx.repository<T>(table)));

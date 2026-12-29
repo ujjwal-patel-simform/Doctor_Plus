@@ -53,6 +53,8 @@ export interface User {
   fee: number | null;
   clinicName: string;
   clinicAddress: string;
+  /** Changes with the logo. Blank for a User without one. */
+  logoVersion: string;
 }
 
 type DoctorField =
@@ -139,6 +141,23 @@ export class ApiService {
   /** Replaces the User's details. */
   editUser(userId: string, details: UserDetails): Observable<User> {
     return this.http.put<User>(`/api/users/${userId}`, details, shownByCaller());
+  }
+
+  /** Where a User's logo is read. The version stops an old one being shown. */
+  logoUrl(user: User): string {
+    return `/api/users/${user.id}/logo?v=${encodeURIComponent(user.logoVersion)}`;
+  }
+
+  /** Replaces a Doctor's logo. The server checks what the file holds. */
+  uploadLogo(userId: string, file: File): Observable<User> {
+    // As plain bytes, whatever the browser takes the file to be.
+    const headers = { 'Content-Type': 'application/octet-stream' };
+    const options = { ...shownByCaller(), headers };
+    return this.http.put<User>(`/api/users/${userId}/logo`, file, options);
+  }
+
+  removeLogo(userId: string): Observable<User> {
+    return this.http.delete<User>(`/api/users/${userId}/logo`, shownByCaller());
   }
 
   signOut(): Observable<void> {

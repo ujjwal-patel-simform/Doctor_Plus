@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { Observable } from 'rxjs';
 import { ApiService, NewUser, Role, User, UserDetails } from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
 import { codeOf, detailsOf, messageFor } from '../../core/error.interceptor';
@@ -25,7 +26,7 @@ const REFUSED_FIELDS = new Map<unknown, Field>([
 ]);
 
 /** What is wrong with each field, and with the form as a whole. */
-type Errors = Partial<Record<Field | 'form', string>>;
+type Errors = Partial<Record<Field | 'logo' | 'form', string>>;
 
 function errorsIn(error: HttpErrorResponse): Errors {
   const field = REFUSED_FIELDS.get(codeOf(error));
@@ -49,6 +50,9 @@ export class Users {
   private readonly current = inject(CurrentSession);
   private readonly form = viewChild<ElementRef<HTMLFormElement>>('form');
   private readonly opener = viewChild<ElementRef<HTMLButtonElement>>('opener');
+  /** These two are in the Doctor details of the open form. */
+  private readonly logo = viewChild<ElementRef<HTMLInputElement>>('logo');
+  private readonly removeLogo = viewChild<ElementRef<HTMLInputElement>>('removeLogo');
 
   protected readonly users = signal<User[]>([]);
   private readonly roles = signal<Role[]>([]);
@@ -97,7 +101,12 @@ export class Users {
     return user.id === this.current.session()?.id;
   }
 
+  protected logoUrl(user: User): string {
+    return this.api.logoUrl(user);
+  }
+
   protected add(): void {
+    this.editButton = null;
     this.show('new');
   }
 
@@ -121,7 +130,8 @@ export class Users {
     const wasNew = this.adding();
     this.target.set(null);
     this.afterRender(() =>
-      (wasNew ? this.opener()?.nativeElement : this.editButton)?.focus(),
+      // A User just added has no Edit button that opened their form.
+      ((!wasNew && this.editButton) || this.opener()?.nativeElement)?.focus(),
     );
   }
 
@@ -131,6 +141,8 @@ export class Users {
     if (this.saving() || !target) return;
     this.saving.set(true);
     this.errors.set({});
+    // Read now: the form may have changed by the time the details are saved.
+    const logoChange = this.logoChange();
     const fields = Object.fromEntries(new FormData(event.target as HTMLFormElement));
     const request =
       target === 'new'
@@ -139,18 +151,53 @@ export class Users {
           this.api.editUser(target.id, { roleId: target.roleId, ...fields } as UserDetails);
     request.subscribe({
       next: (user) => {
-        this.saving.set(false);
         this.applySaved(target, user);
-        this.close();
+        if (logoChange) this.saveLogo(user, logoChange(user.id));
+        else this.finish();
+      },
+      error: (error: HttpErrorResponse) => this.refuse(errorsIn(error)),
+    });
+  }
+
+  /** The request that makes the logo what the form says, if it says to change it. */
+  private logoChange(): ((userId: string) => Observable<User>) | null {
+    if (!this.doctor()) return null;
+    const file = this.logo()?.nativeElement.files?.[0];
+    if (file) return (userId) => this.api.uploadLogo(userId, file);
+    if (this.removeLogo()?.nativeElement.checked) return (userId) => this.api.removeLogo(userId);
+    return null;
+  }
+
+  /** The details are saved by now, so a refusal leaves the form editing them. */
+  private saveLogo(user: User, change: Observable<User>): void {
+    change.subscribe({
+      next: (saved) => {
+        this.replace(saved);
+        this.finish();
       },
       error: (error: HttpErrorResponse) => {
-        this.saving.set(false);
-        this.errors.set(errorsIn(error));
-        this.afterRender(() =>
-          this.form()?.nativeElement.querySelector<HTMLElement>('[aria-invalid]')?.focus(),
-        );
+        // The form shows what was saved, and saving again does not add the User twice.
+        this.target.set(user);
+        this.refuse({ logo: messageFor(error) });
       },
     });
+  }
+
+  private finish(): void {
+    this.saving.set(false);
+    this.close();
+  }
+
+  private refuse(errors: Errors): void {
+    this.saving.set(false);
+    this.errors.set(errors);
+    this.afterRender(() =>
+      this.form()?.nativeElement.querySelector<HTMLElement>('[aria-invalid]')?.focus(),
+    );
+  }
+
+  private replace(saved: User): void {
+    this.users.update((users) => users.map((user) => (user.id === saved.id ? saved : user)));
   }
 
   /** Puts the saved User in the list, and says so. */
@@ -160,7 +207,7 @@ export class Users {
       this.done.set(`${saved.name} was added.`);
       return;
     }
-    this.users.update((users) => users.map((user) => (user.id === saved.id ? saved : user)));
+    this.replace(saved);
     this.done.set(`${saved.name} was saved.`);
   }
 
