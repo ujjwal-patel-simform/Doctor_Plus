@@ -35,6 +35,8 @@ $tap: 44px;
 
 // Below this width the sidebar becomes a top bar.
 $phone: 940px;
+// Below this width a page has one column, and a wide table becomes blocks.
+$narrow: 700px;
 
 @mixin custom-properties {
   --field: #{$field};

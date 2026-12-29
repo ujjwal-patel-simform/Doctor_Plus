@@ -1,0 +1,56 @@
+// The fields, messages and buttons of a form.
+
+@use 'tokens' as t;
+
+@mixin fields {
+  label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  input,
+  select {
+    width: 100%;
+    min-height: t.$tap;
+    padding: 9px 12px;
+    border: 1px solid var(--input-line);
+    border-radius: t.$radius;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+
+    &[aria-invalid] {
+      border-color: var(--hot);
+    }
+  }
+
+  .error {
+    margin-top: 4px;
+    color: var(--hot);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    .save {
+      border-color: var(--act);
+      background: var(--act);
+      color: t.$on-field;
+
+      &:hover:enabled {
+        background: var(--field);
+      }
+    }
+
+    .btn:disabled {
+      cursor: wait;
+      opacity: 0.6;
+    }
+  }
+}

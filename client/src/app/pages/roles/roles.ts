@@ -227,6 +227,9 @@ export class Roles {
     const to = new Map([
       ['ArrowRight', (from + 1) % count],
       ['ArrowLeft', (from - 1 + count) % count],
+      // The list runs downwards on a wide screen.
+      ['ArrowDown', (from + 1) % count],
+      ['ArrowUp', (from - 1 + count) % count],
       ['Home', 0],
       ['End', count - 1],
     ]).get(event.key);

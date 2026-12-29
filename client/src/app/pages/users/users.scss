@@ -1,4 +1,7 @@
+@use '../../../styles/form';
 @use '../../../styles/tokens' as t;
+
+@include form.fields;
 
 header {
   display: flex;
@@ -14,123 +17,15 @@ header {
   font-weight: 600;
 }
 
-// Two columns where there is room, one on a phone.
-form,
-fieldset {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
-  gap: 14px;
-}
-
-form {
-  max-width: 640px;
-  margin-top: 18px;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: t.$radius-card;
-}
-
-fieldset {
-  margin: 0;
-  padding: 0;
-  border: 0;
-
-  // `display: grid` above would otherwise show it.
-  &[hidden] {
-    display: none;
-  }
-}
-
-legend {
-  margin-bottom: 8px;
-  padding: 0;
-  font-weight: 700;
-}
-
-fieldset,
-h2,
-.whole,
-.actions {
-  grid-column: 1 / -1;
-}
-
-h2 {
-  margin: 0;
-}
-
-label {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-input,
-select {
-  width: 100%;
-  min-height: t.$tap;
-  padding: 9px 12px;
-  border: 1px solid var(--input-line);
-  border-radius: t.$radius;
-  background: var(--bg);
-  color: var(--ink);
-  font: inherit;
-
-  &[aria-invalid] {
-    border-color: var(--hot);
-  }
-}
-
-img {
-  display: block;
-  max-width: 100%;
-  max-height: 96px;
-  margin-bottom: 8px;
-}
-
-.tick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: t.$tap;
-
-  input {
-    width: auto;
-    min-height: 0;
-  }
-}
-
-.error {
-  margin-top: 4px;
-  color: var(--hot);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-
-  .save {
-    border-color: var(--act);
-    background: var(--act);
-    color: t.$on-field;
-
-    &:hover:enabled {
-      background: var(--field);
-    }
-  }
-
-  .btn:disabled {
-    cursor: wait;
-    opacity: 0.6;
-  }
+// The table scrolls inside this where nine columns do not fit.
+.table-scroll {
+  margin-top: 22px;
+  overflow-x: auto;
 }
 
 table {
   width: 100%;
-  margin-top: 22px;
+  min-width: 1000px;
   border-collapse: collapse;
   font-size: 15px;
 }
@@ -152,21 +47,47 @@ thead th {
 
 // Short values, and the headings, are not broken mid-word to make room.
 thead th,
-td[data-label='Phone'],
 td[data-label='Role'],
 td[data-label='Status'] {
   overflow-wrap: break-word;
 }
 
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+td[data-label='Phone'],
+.row-actions .btn {
+  white-space: nowrap;
 }
 
-// Nine columns do not fit beside the sidebar on a narrower screen, so each User
-// becomes a block, with every value labelled.
-@media (max-width: 1400px) {
+.row-actions {
+  display: flex;
+  gap: 8px;
+
+  .btn {
+    padding-inline: 12px;
+  }
+}
+
+// The name stays in view while the rest of the table scrolls.
+tr > th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 9rem;
+  background: var(--bg);
+}
+
+// On a phone each User becomes a block, with every value labelled.
+@media (max-width: t.$narrow) {
+  table {
+    min-width: 0;
+  }
+
+  .row-actions {
+    flex-wrap: wrap;
+  }
+
+  tr > th:first-child {
+    position: static;
+  }
+
   table,
   tbody,
   tr,
@@ -207,7 +128,6 @@ td[data-label='Status'] {
 }
 
 .deleted {
-  max-width: 640px;
   margin-top: 32px;
 
   h2 {
@@ -215,15 +135,25 @@ td[data-label='Status'] {
     font-size: 16px;
   }
 
+  // As many columns as there is room for.
   ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr));
+    column-gap: 24px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
+  // The form for a new Role takes the whole row.
+  li:has(form) {
+    grid-column: 1 / -1;
+  }
+
   li {
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;
     align-items: center;
     gap: 4px 12px;
     padding: 8px 0;
@@ -246,11 +176,20 @@ td[data-label='Status'] {
     font-size: 14px;
   }
 
+  // Two columns where there is room, one on a phone.
   form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+    gap: 14px;
     width: 100%;
+    margin-top: 18px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: t.$radius-card;
 
-    p {
-      margin: 0;
+    .whole,
+    .actions {
+      grid-column: 1 / -1;
     }
   }
 }

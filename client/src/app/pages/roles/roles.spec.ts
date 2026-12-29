@@ -188,6 +188,9 @@ describe('Roles page', () => {
       ['ArrowRight', 0],
       ['ArrowLeft', 2],
       ['Home', 0],
+      // The list runs downwards on a wide screen.
+      ['ArrowDown', 1],
+      ['ArrowUp', 0],
     ] as const) {
       press(key);
       await app.shows(() => expect(app.tabs()[index]!.getAttribute('aria-selected')).toBe('true'));

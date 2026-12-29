@@ -33,7 +33,6 @@ p {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  max-width: 640px;
   margin-bottom: 18px;
 
   label,
@@ -45,6 +44,7 @@ p {
 
   input {
     flex: 1 1 12rem;
+    max-width: 30rem;
     min-height: t.$tap;
     padding: 9px 12px;
     border: 1px solid var(--input-line);
@@ -61,7 +61,6 @@ p {
 
 table {
   width: 100%;
-  max-width: 640px;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: 14px;
@@ -120,7 +119,6 @@ input[type='checkbox'] {
 }
 
 .deleted {
-  max-width: 640px;
   margin-top: 32px;
 
   h2 {
@@ -150,5 +148,45 @@ input[type='checkbox'] {
 
   .btn {
     flex: none;
+  }
+}
+
+// Roles down the left, the chosen Role's rights on the right.
+@media (min-width: t.$narrow) {
+  :host {
+    display: grid;
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+    grid-template-rows: repeat(3, auto) 1fr;
+    align-content: start;
+    column-gap: 32px;
+  }
+
+  h1 {
+    grid-column: 1 / -1;
+  }
+
+  :host > .name {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .tabs {
+    grid-column: 1;
+    grid-row: 3;
+    flex-direction: column;
+
+    [role='tab'] {
+      text-align: start;
+    }
+  }
+
+  .deleted {
+    grid-column: 1;
+    grid-row: 4;
+  }
+
+  [role='tabpanel'] {
+    grid-column: 2;
+    grid-row: 2 / span 3;
   }
 }

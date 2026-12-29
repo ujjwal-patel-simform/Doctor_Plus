@@ -11,47 +11,11 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Observable } from 'rxjs';
-import {
-  ApiService,
-  NewUser,
-  RestoreChoice,
-  RoleChoice,
-  User,
-  UserDetails,
-} from '../../core/api.service';
+import { ApiService, RestoreChoice, RoleChoice, User } from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
-import { codeOf, detailsOf, messageFor } from '../../core/error.interceptor';
-
-type Field = keyof NewUser;
-
-/** The refusals that are about one field, by error code. */
-const REFUSED_FIELDS = new Map<unknown, Field>([
-  ['username_taken', 'username'],
-  ['username_deleted', 'username'],
-  ['email_taken', 'email'],
-  ['email_deleted', 'email'],
-  ['role_unavailable', 'roleId'],
-  ['role_needed', 'roleId'],
-  ['own_role', 'roleId'],
-  ['role_not_allowed', 'roleId'],
-  ['role_fixed', 'roleId'],
-  ['username_deleted_ask_admin', 'username'],
-  ['email_deleted_ask_admin', 'email'],
-  ['registration_required', 'registrationNo'],
-]);
-
-/** The values that stay taken by a deleted User. */
-type Unique = 'username' | 'email';
-
-/** The refusals that mean a deleted User has the value, and which value. */
-const DELETED_HAS = new Map<unknown, Unique>([
-  ['username_deleted', 'username'],
-  ['email_deleted', 'email'],
-]);
-
-/** What is wrong with each field, and with the form as a whole. */
-type Errors = Partial<Record<Field | 'logo' | 'form', string>>;
+import { codeOf, messageFor } from '../../core/error.interceptor';
+import { Errors, errorsIn } from './errors';
+import { UserForm } from './user-form';
 
 /** The User with that person's name as it now is, wherever they are named. */
 function renamed(user: User, { id, name }: User): User {
@@ -63,19 +27,9 @@ function renamed(user: User, { id, name }: User): User {
   };
 }
 
-function errorsIn(error: HttpErrorResponse): Errors {
-  const field = REFUSED_FIELDS.get(codeOf(error));
-  if (field) return { [field]: messageFor(error) };
-  const errors: Errors = {};
-  for (const detail of detailsOf(error)) {
-    // The first message for a field is the one to act on.
-    errors[detail.field.replace('body.', '') as Field] ??= detail.message;
-  }
-  return Object.keys(errors).length ? errors : { form: messageFor(error) };
-}
-
 @Component({
   selector: 'app-users',
+  imports: [UserForm],
   templateUrl: './users.html',
   styleUrl: './users.scss',
 })
@@ -84,13 +38,9 @@ export class Users {
   private readonly locale = inject(LOCALE_ID);
   private readonly injector = inject(Injector);
   private readonly host = inject(ElementRef);
-  private readonly session = inject(CurrentSession);
-  private readonly form = viewChild<ElementRef<HTMLFormElement>>('form');
+  protected readonly session = inject(CurrentSession);
+  private readonly form = viewChild(UserForm);
   private readonly opener = viewChild<ElementRef<HTMLButtonElement>>('opener');
-  /** These two are in the Doctor details of the open form. */
-  private readonly logo = viewChild<ElementRef<HTMLInputElement>>('logo');
-  private readonly removeLogo = viewChild<ElementRef<HTMLInputElement>>('removeLogo');
-
   private readonly restoreForm = viewChild<ElementRef<HTMLFormElement>>('restoreForm');
 
   private readonly users = signal<User[]>([]);
@@ -111,34 +61,13 @@ export class Users {
   private readonly roleNames = computed(
     () => new Map(this.roles().map((role) => [role.id, role.name])),
   );
-  /** What the form is for: a new User, or the one being edited. */
-  private readonly target = signal<User | 'new' | null>(null);
-  /** The open form. A list, so that each target gets a form of its own. */
-  protected readonly forms = computed(() => {
-    const target = this.target();
-    return target ? [target] : [];
-  });
-  /** The Role picked in the open form. */
-  protected readonly chosenRole = signal('');
-  /** Whether that is the built-in Doctor Role. */
-  protected readonly doctor = computed(() => this.isDoctor(this.chosenRole()));
+  /** What the popup is for: a new User, or the one being edited. Null while it is closed. */
+  protected readonly target = signal<User | 'new' | null>(null);
   /** The deleted User being asked for a new Role, by id. */
   protected readonly restoring = signal<string | null>(null);
   private readonly restoreRole = signal('');
   protected readonly restoreAsDoctor = computed(() => this.isDoctor(this.restoreRole()));
   protected readonly restoreErrors = signal<Errors>({});
-  /** The value a new User was refused for, because a deleted User has it. */
-  private readonly takenByDeleted = signal<{ field: Unique; value: string } | null>(null);
-  /** The deleted User to offer to restore instead of adding. */
-  protected readonly offered = computed(() => {
-    const taken = this.takenByDeleted();
-    return (
-      taken && this.deleted().find((user) => user[taken.field].toLowerCase() === taken.value)
-    );
-  });
-  protected readonly adding = computed(() => this.target() === 'new');
-  protected readonly saving = signal(false);
-  protected readonly errors = signal<Errors>({});
   /** What was just done. */
   protected readonly done = signal<string | null>(null);
   /** The Edit button that opened the form, to give the focus back to. */
@@ -154,13 +83,13 @@ export class Users {
   }
 
   // A failure to load is shown by the pop-up notice.
-  private loadUsers(): void {
+  protected loadUsers(): void {
     this.api
       .users()
       .subscribe({ next: ({ users }) => this.users.set(users), error: () => undefined });
   }
 
-  private loadRoles(): void {
+  protected loadRoles(): void {
     this.api
       .userRoles()
       .subscribe({ next: ({ roles }) => this.roles.set(roles), error: () => undefined });
@@ -169,11 +98,6 @@ export class Users {
   /** Whether this is the built-in Doctor Role, whatever it is called. */
   private isDoctor(roleId: string): boolean {
     return this.roles().find((role) => role.id === roleId)?.builtIn === 'doctor';
-  }
-
-  /** Whether the signed-in User may give someone this Role. */
-  protected mayGive(role: RoleChoice): boolean {
-    return !this.asDoctor() || role.builtIn === 'manager';
   }
 
   /** Whether the signed-in User may change this one: a Doctor only those they added. */
@@ -194,10 +118,6 @@ export class Users {
   protected lastUpdated({ lastUpdated }: User): string {
     if (!lastUpdated) return '—';
     return `${formatDate(lastUpdated.at, 'd MMM y', this.locale)}, ${lastUpdated.by.name}`;
-  }
-
-  protected logoUrl(user: User): string {
-    return this.api.logoUrl(user);
   }
 
   /** Disables an active User, or enables a disabled one. Failures show in the pop-up notice. */
@@ -231,15 +151,10 @@ export class Users {
       next: (saved) => {
         this.deletingOrRestoring.delete(user.id);
         this.replace(saved);
-        const target = this.target();
-        if (target !== 'new' && target?.id === saved.id) this.target.set(null);
         this.done.set(`${saved.name} was deleted.`);
         // The button pressed goes with its User.
         this.afterRender(() => {
-          if (document.activeElement !== document.body) return;
-          // The Add user button is not there while adding.
-          const open = this.form()?.nativeElement.querySelector('input');
-          (this.opener()?.nativeElement ?? open)?.focus();
+          if (document.activeElement === document.body) this.opener()?.nativeElement.focus();
         });
       },
       error: () => this.deletingOrRestoring.delete(user.id),
@@ -275,8 +190,8 @@ export class Users {
     this.api.restoreUser(user.id, choice).subscribe({
       next: (saved) => {
         this.deletingOrRestoring.delete(user.id);
-        // The form offering this is for someone who is not to be added after all.
-        if (this.offered()?.id === saved.id) this.target.set(null);
+        // Restored from the popup: that User is not to be added after all.
+        if (this.target() === 'new') this.target.set(null);
         this.replace(saved);
         if (this.restoring() === saved.id) this.restoring.set(null);
         this.done.set(`${saved.name} was restored.`);
@@ -293,6 +208,9 @@ export class Users {
             this.loadRoles();
           }
           this.showRestoreErrors(errorsIn(error));
+        } else {
+          // The pop-up notice is behind the popup, if that is open.
+          this.form()?.refuse({ form: messageFor(error) });
         }
       },
     });
@@ -301,7 +219,7 @@ export class Users {
   private askForRole(user: User): void {
     // The Roles here may be from before theirs was deleted.
     this.loadRoles();
-    if (this.offered()?.id === user.id) this.target.set(null);
+    this.target.set(null);
     this.restoreRole.set('');
     this.restoreErrors.set({});
     this.restoring.set(user.id);
@@ -335,19 +253,12 @@ export class Users {
   }
 
   private show(target: User | 'new'): void {
-    this.errors.set({});
-    this.takenByDeleted.set(null);
     this.done.set(null);
-    // A form that is already open keeps what was picked in it.
-    if (target !== this.target()) {
-      this.chosenRole.set(target === 'new' ? '' : (target.roleId ?? ''));
-    }
     this.target.set(target);
-    this.afterRender(() => this.form()?.nativeElement.querySelector('input')?.focus());
   }
 
   protected close(): void {
-    const wasNew = this.adding();
+    const wasNew = this.target() === 'new';
     this.target.set(null);
     this.afterRender(() =>
       // A User just added has no Edit button that opened their form.
@@ -355,103 +266,20 @@ export class Users {
     );
   }
 
-  protected save(event: Event): void {
-    event.preventDefault();
-    const target = this.target();
-    if (this.saving() || !target) return;
-    this.saving.set(true);
-    this.errors.set({});
-    this.takenByDeleted.set(null);
-    // Read now: the form may have changed by the time the details are saved.
-    const logoChange = this.logoChange();
-    const fields = Object.fromEntries(new FormData(event.target as HTMLFormElement));
-    const request =
-      target === 'new'
-        ? this.api.addUser(fields as NewUser)
-        : // A Role that cannot be changed is not in the form's data.
-          this.api.editUser(target.id, { roleId: target.roleId, ...fields } as UserDetails);
-    request.subscribe({
-      next: (user) => {
-        this.applySaved(target, user);
-        if (logoChange) this.saveLogo(user, logoChange(user.id));
-        else this.finish();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (target === 'new') this.offerRestore(codeOf(error), fields as NewUser);
-        // It has been deleted since the Roles were read.
-        if (codeOf(error) === 'manager_deleted') this.loadRoles();
-        this.refuse(errorsIn(error));
-      },
-    });
-  }
-
-  /** The offer to restore is for the value as refused, so changing it ends that. */
-  protected typed(event: Event): void {
-    const { name } = event.target as HTMLInputElement;
-    if (name === this.takenByDeleted()?.field) this.takenByDeleted.set(null);
-  }
-
-  /** If a new User was refused because a deleted User has a value, offers that one. */
-  private offerRestore(code: unknown, fields: NewUser): void {
-    const field = DELETED_HAS.get(code);
-    if (!field) return;
-    this.takenByDeleted.set({ field, value: fields[field].trim().toLowerCase() });
-    // They may have been deleted since the list was read.
-    if (!this.offered()) this.loadUsers();
-  }
-
-  /** The request that makes the logo what the form says, if it says to change it. */
-  private logoChange(): ((userId: string) => Observable<User>) | null {
-    if (!this.doctor()) return null;
-    const file = this.logo()?.nativeElement.files?.[0];
-    if (file) return (userId) => this.api.uploadLogo(userId, file);
-    if (this.removeLogo()?.nativeElement.checked) return (userId) => this.api.removeLogo(userId);
-    return null;
-  }
-
-  /** The details are saved by now, so a refusal leaves the form editing them. */
-  private saveLogo(user: User, change: Observable<User>): void {
-    change.subscribe({
-      next: (saved) => {
-        this.replace(saved);
-        this.finish();
-      },
-      error: (error: HttpErrorResponse) => {
-        // The form shows what was saved, and saving again does not add the User twice.
-        this.target.set(user);
-        this.refuse({ logo: messageFor(error) });
-      },
-    });
-  }
-
-  private finish(): void {
-    this.saving.set(false);
-    this.close();
-  }
-
-  private refuse(errors: Errors): void {
-    this.saving.set(false);
-    this.errors.set(errors);
-    this.afterRender(() =>
-      this.form()?.nativeElement.querySelector<HTMLElement>('[aria-invalid]')?.focus(),
-    );
-  }
-
-  private replace(saved: User): void {
+  protected replace(saved: User): void {
     this.users.update((users) =>
       users.map((user) => (user.id === saved.id ? saved : renamed(user, saved))),
     );
   }
 
-  /** Puts the saved User in the list, and says so. */
-  private applySaved(target: User | 'new', saved: User): void {
-    if (target === 'new') {
-      this.users.update((users) => [...users, saved]);
-      this.done.set(`${saved.name} was added.`);
-      return;
-    }
-    this.replace(saved);
-    this.done.set(`${saved.name} was saved.`);
+  protected added(user: User): void {
+    this.users.update((users) => [...users, user]);
+    this.done.set(`${user.name} was added.`);
+  }
+
+  protected saved(user: User): void {
+    this.replace(user);
+    this.done.set(`${user.name} was saved.`);
   }
 
   private afterRender(act: () => void): void {

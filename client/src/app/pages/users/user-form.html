@@ -1,0 +1,227 @@
+<!-- A click outside does nothing, so that what was typed is not lost by accident. -->
+<!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -- a dialog takes the focus -->
+<dialog
+  #dialog
+  aria-labelledby="user-form"
+  (keydown.escape)="$event.preventDefault(); close()"
+  (cancel)="$event.preventDefault(); close()"
+>
+  @for (target of targets(); track target) {
+  @let user = target === 'new' ? null : target;
+  <header>
+    <h2 id="user-form">{{ user ? 'Edit ' + user.name : 'Add a user' }}</h2>
+    <button type="button" class="btn" aria-label="Close" [disabled]="saving()" (click)="close()">
+      ✕
+    </button>
+  </header>
+  <!-- The server checks every field, so that each message is beside its field. -->
+  <form
+    #form
+    novalidate
+    aria-labelledby="user-form"
+    (input)="typed($event)"
+    (submit)="save($event)"
+  >
+    <div class="fields">
+    <div>
+      <label for="user-name">Name</label>
+      <input
+        id="user-name"
+        name="name"
+        [value]="user?.name ?? ''"
+        maxlength="100"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().name ? 'true' : null"
+        [attr.aria-describedby]="errors().name ? 'user-name-error' : null"
+      />
+      @if (errors().name; as message) {
+      <p id="user-name-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-username">Username</label>
+      <input
+        id="user-username"
+        name="username"
+        [value]="user?.username ?? ''"
+        maxlength="50"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        [attr.aria-invalid]="errors().username ? 'true' : null"
+        [attr.aria-describedby]="errors().username ? 'user-username-error' : null"
+      />
+      @if (errors().username; as message) {
+      <p id="user-username-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-email">Email</label>
+      <input
+        id="user-email"
+        name="email"
+        [value]="user?.email ?? ''"
+        type="email"
+        maxlength="254"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().email ? 'true' : null"
+        [attr.aria-describedby]="errors().email ? 'user-email-error' : null"
+      />
+      @if (errors().email; as message) {
+      <p id="user-email-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-phone">Phone <span class="muted">(optional)</span></label>
+      <input
+        id="user-phone"
+        name="phone"
+        [value]="user?.phone ?? ''"
+        type="tel"
+        maxlength="30"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().phone ? 'true' : null"
+        [attr.aria-describedby]="errors().phone ? 'user-phone-error' : null"
+      />
+      @if (errors().phone; as message) {
+      <p id="user-phone-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-role">Role</label>
+      @let ownRole = !!user && own(user);
+      <select
+        id="user-role"
+        name="roleId"
+        [disabled]="ownRole"
+        (change)="chosenRole.set($any($event.target).value)"
+        [attr.aria-invalid]="errors().roleId ? 'true' : null"
+        [attr.aria-describedby]="
+          errors().roleId ? 'user-role-error' : ownRole ? 'user-role-hint' : null
+        "
+      >
+        <option value="">Choose a Role</option>
+        @for (role of roles(); track role.id) {
+        <option [value]="role.id" [selected]="role.id === user?.roleId" [disabled]="!mayGive(role)">
+          {{ role.name }}
+        </option>
+        }
+      </select>
+      @if (errors().roleId; as message) {
+      <p id="user-role-error" class="error" role="alert">{{ message }}</p>
+      } @else if (ownRole) {
+      <p id="user-role-hint" class="muted">You cannot change your own Role.</p>
+      }
+    </div>
+    @if (!user) {
+    <div>
+      <label for="user-status">Status</label>
+      <select id="user-status" name="status">
+        <option value="active">Active</option>
+        <option value="disabled">Disabled</option>
+      </select>
+    </div>
+    }
+    <!-- Disabled while hidden, so that it is not sent, but what was typed stays. -->
+    <fieldset [hidden]="!doctor()" [disabled]="!doctor()">
+      <legend>Doctor details</legend>
+      <div>
+        <label for="user-registration">Registration no.</label>
+        <input
+          id="user-registration"
+          name="registrationNo"
+          [value]="user?.registrationNo ?? ''"
+          maxlength="50"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().registrationNo ? 'true' : null"
+          [attr.aria-describedby]="errors().registrationNo ? 'user-registration-error' : null"
+        />
+        @if (errors().registrationNo; as message) {
+        <p id="user-registration-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="user-speciality">Speciality <span class="muted">(optional)</span></label>
+        <input
+          id="user-speciality"
+          name="speciality"
+          [value]="user?.speciality ?? ''"
+          maxlength="100"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().speciality ? 'true' : null"
+          [attr.aria-describedby]="errors().speciality ? 'user-speciality-error' : null"
+        />
+        @if (errors().speciality; as message) {
+        <p id="user-speciality-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="user-qualification">Qualification <span class="muted">(optional)</span></label>
+        <input
+          id="user-qualification"
+          name="qualification"
+          [value]="user?.qualification ?? ''"
+          maxlength="100"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().qualification ? 'true' : null"
+          [attr.aria-describedby]="errors().qualification ? 'user-qualification-error' : null"
+        />
+        @if (errors().qualification; as message) {
+        <p id="user-qualification-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="user-fee">Fee <span class="muted">(optional)</span></label>
+        <input
+          id="user-fee"
+          name="fee"
+          [value]="user?.fee ?? ''"
+          maxlength="10"
+          inputmode="decimal"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().fee ? 'true' : null"
+          [attr.aria-describedby]="errors().fee ? 'user-fee-error' : null"
+        />
+        @if (errors().fee; as message) {
+        <p id="user-fee-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div class="whole">
+        <label for="user-logo">Logo <span class="muted">(optional)</span></label>
+        @if (user?.logoVersion) {
+        <img [src]="logoUrl(user!)" [alt]="'Current logo of ' + user!.name" />
+        <label class="tick"><input #removeLogo type="checkbox" /> Remove the logo</label>
+        }
+        <!-- No name, so that the file is not sent with the details. -->
+        <input
+          #logo
+          id="user-logo"
+          type="file"
+          accept=".jpg,.jpeg,.png"
+          [attr.aria-invalid]="errors().logo ? 'true' : null"
+          [attr.aria-describedby]="errors().logo ? 'user-logo-error' : 'user-logo-hint'"
+        />
+        @if (errors().logo; as message) {
+        <p id="user-logo-error" class="error" role="alert">{{ message }}</p>
+        } @else {
+        <p id="user-logo-hint" class="muted">JPG or PNG, up to 2 MB.</p>
+        }
+      </div>
+    </fieldset>
+      @if (errors().form; as message) {
+      <p class="error whole" role="alert">{{ message }}</p>
+      }
+    </div>
+    <!-- Outside the part that scrolls, so that these are always in view. -->
+    <div class="actions">
+      <button type="submit" class="btn save" [disabled]="saving()">Save user</button>
+      <button type="button" class="btn" [disabled]="saving()" (click)="close()">Cancel</button>
+      @if (!user && offered(); as gone) {
+      <button type="button" class="btn" [disabled]="saving()" (click)="restore.emit(gone)">
+        Restore {{ gone.name }} instead
+      </button>
+      }
+    </div>
+  </form>
+  }
+</dialog>

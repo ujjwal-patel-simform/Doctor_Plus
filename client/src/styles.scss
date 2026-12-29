@@ -26,6 +26,11 @@ body {
   overflow-x: clip;
 }
 
+// The page stays where it is behind a popup.
+:root:has(dialog[open]) {
+  overflow: hidden;
+}
+
 h1 {
   margin: 0;
   font-size: clamp(28px, 4vw, 38px);

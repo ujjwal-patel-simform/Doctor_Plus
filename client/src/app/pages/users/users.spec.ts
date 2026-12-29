@@ -35,6 +35,13 @@ const USERS = [
 ];
 
 describe('Users page', () => {
+  // jsdom has the dialog element, but cannot open it as a popup.
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+  });
+
   /** Opens the url, answering every session request with these rights. */
   async function open(
     url: string,
@@ -395,8 +402,61 @@ describe('Users page', () => {
     app.element.remove();
   });
 
+  const dialog = (app: { element: HTMLElement }) => app.element.querySelector('dialog');
+  const escape = (app: { element: HTMLElement }) =>
+    dialog(app)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+  it('opens the form as a popup over the list', async () => {
+    const app = await open('/users');
+    await app.openForm();
+
+    expect(dialog(app)!.open).toBe(true);
+    expect(app.rows()).toHaveLength(2);
+  });
+
+  it.each([
+    ['Escape', escape],
+    ['the close button', (app: { element: HTMLElement }) =>
+      app.element.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click()],
+  ])('closes the popup with %s', async (_, act) => {
+    const app = await open('/users');
+    await app.openForm();
+
+    act(app);
+
+    await app.shows(() => expect(dialog(app)).toBeNull());
+  });
+
+  it('stays open while a save is running', async () => {
+    const app = await open('/users');
+    await app.openForm();
+    app.save();
+    await app.sent();
+
+    escape(app);
+    await app.shows(() => expect(app.button('Cancel')!.disabled).toBe(true));
+    expect(dialog(app)).not.toBeNull();
+  });
+
+  it('says in the popup why the User offered was not restored', async () => {
+    const gone = { ...user('Gita Sen', 'gita', 'r3'), deleted: true };
+    const app = await open('/users', undefined, [...USERS, gone]);
+    await app.openForm();
+    app.fill({ Username: 'gita' });
+    app.save();
+    refused(await app.sent(), 'username_deleted', 'A deleted User has that username.');
+    await app.shows(() => expect(app.button('Restore Gita Sen instead')).toBeDefined());
+    app.button('Restore Gita Sen instead')!.click();
+
+    (await app.sent()).error(new ProgressEvent('error'));
+
+    await app.shows(() =>
+      expect(dialog(app)!.textContent).toContain('Cannot reach the server. Check your connection.'),
+    );
+  });
+
   const heading = (app: { element: HTMLElement }) =>
-    app.element.querySelector('form h2')?.textContent?.trim();
+    app.element.querySelector('dialog h2')?.textContent?.trim();
   const NISHA = {
     name: 'Nisha Rao',
     username: 'nisha',
@@ -445,28 +505,6 @@ describe('Users page', () => {
     );
     expect(document.activeElement).toBe(app.editButton('Nisha Shah'));
     app.element.remove();
-  });
-
-  it('fills the form afresh when another User is opened', async () => {
-    const app = await open('/users');
-    await app.openEdit('Nisha Rao');
-    app.fill({ Name: 'Typed' });
-
-    app.editButton('Asha Admin').click();
-
-    await app.shows(() => expect(app.field('Name').value).toBe('Asha Admin'));
-    expect(app.field('Phone').value).toBe('');
-    expect(heading(app)).toBe('Edit Asha Admin');
-  });
-
-  it('cannot open the form for a new User while a change is being saved', async () => {
-    const app = await open('/users');
-    await app.openEdit('Nisha Rao');
-
-    app.save();
-    await app.edited();
-
-    await app.shows(() => expect(app.button('Add user')!.disabled).toBe(true));
   });
 
   it('shows a refused change beside its field', async () => {
@@ -826,11 +864,11 @@ describe('Users page', () => {
     expect(app.deletes()).toHaveLength(0);
   });
 
-  it('moves a deleted User to the deleted list, closing their form', async () => {
+  it('moves a deleted User to the deleted list', async () => {
     confirming(true);
     const app = await open('/users');
     document.body.append(app.element);
-    await app.openEdit('Nisha Rao');
+    await app.shows(() => expect(statusButton(app, 'Delete Nisha Rao')).not.toBeNull());
     const pressed = statusButton(app, 'Delete Nisha Rao')!;
     pressed.focus();
 
@@ -1038,33 +1076,6 @@ describe('Users page', () => {
     expect(app.field('Role').value).toBe('');
     expect(app.errorOf('Role')).toBe('That Role is not available. Choose another.');
     app.element.remove();
-  });
-
-  it('keeps the focus on the form when a User is deleted while adding', async () => {
-    confirming(true);
-    const app = await open('/users');
-    document.body.append(app.element);
-    await app.openForm();
-    const pressed = statusButton(app, 'Delete Nisha Rao')!;
-    pressed.focus();
-    pressed.click();
-
-    (await app.only(app.deletes)).flush({ ...USERS[1], deleted: true });
-
-    await app.shows(() => expect(document.activeElement).toBe(app.field('Name')));
-    app.element.remove();
-  });
-
-  it('cannot restore while a change is being saved', async () => {
-    const app = await open('/users', undefined, [...USERS, GONE]);
-    await app.openEdit('Nisha Rao');
-
-    app.save();
-    await app.edited();
-
-    await app.shows(() =>
-      expect(statusButton(app, 'Restore Gita Sen')!.disabled).toBe(true),
-    );
   });
 
   it('withdraws the offer to restore once the refused value is changed', async () => {
