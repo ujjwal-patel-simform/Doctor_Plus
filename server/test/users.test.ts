@@ -203,6 +203,151 @@ describe('a User added as disabled', () => {
   });
 });
 
+describe('disabling and enabling a User', () => {
+  async function withNisha() {
+    const context = await setUp();
+    const { body } = await context.add().expect(201);
+    const id = body.id as string;
+    const idOf = async (username: string) =>
+      (await context.list()).find((user) => user['username'] === username)!['id'] as string;
+    const statusOf = async (username: string) =>
+      (await context.list()).find((user) => user['username'] === username)!['status'];
+    const set = (status: string, userId = id, agent = context.admin) =>
+      agent.put(`/api/users/${userId}/status`).send({ status });
+    const signIn = (password = PASSWORD) =>
+      request(context.app).post('/api/session').send({ username: 'nisha', password });
+    return { ...context, id, idOf, statusOf, set, signIn };
+  }
+
+  it('saves the status and answers with the User', async () => {
+    const { set, statusOf, id } = await withNisha();
+
+    const disabled = await set('disabled');
+
+    expect(disabled.status).toBe(200);
+    expect(disabled.body).toMatchObject({ id, username: 'nisha', status: 'disabled' });
+    expect(await statusOf('nisha')).toBe('disabled');
+
+    expect((await set('active')).body.status).toBe('active');
+    expect(await statusOf('nisha')).toBe('active');
+  });
+
+  it('signs the User out on their next action, and enabling does not revive that', async () => {
+    const { app, set, signIn } = await withNisha();
+    const nisha = await signedIn(app, 'nisha');
+    const meera = await signedIn(app, 'meera');
+
+    await set('disabled').expect(200);
+
+    expect((await nisha.get('/api/session')).status).toBe(401);
+    await meera.get('/api/session').expect(200);
+
+    await set('active').expect(200);
+
+    expect((await nisha.get('/api/session')).status).toBe(401);
+    expect((await signIn()).status).toBe(200);
+  });
+
+  it('tells them the login is disabled only with the correct password', async () => {
+    const { set, signIn } = await withNisha();
+
+    await set('disabled').expect(200);
+
+    expect((await signIn()).body.error.code).toBe('login_disabled');
+    expect((await signIn('wrong')).body.error.code).toBe('invalid_credentials');
+  });
+
+  it('leaves no session behind a sign-in made while they are being disabled', async () => {
+    const { app, set, signIn } = await withNisha();
+
+    // Disabling is done while the password is still being checked.
+    const [response] = await Promise.all([signIn(), set('disabled').expect(200)]);
+    await set('active').expect(200);
+
+    const cookie = response.get('Set-Cookie') ?? [];
+    await request(app).get('/api/session').set('Cookie', cookie).expect(401);
+  });
+
+  it('does not let Admin disable themselves', async () => {
+    const { set, idOf, statusOf } = await withNisha();
+
+    const response = await set('disabled', await idOf('admin'));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'own_status',
+      message: 'You cannot disable yourself.',
+    });
+    expect(await statusOf('admin')).toBe('active');
+  });
+
+  it('lets Admin disable another Admin', async () => {
+    const { set, roleId, add, statusOf } = await withNisha();
+    const ravi = { name: 'Ravi', username: 'ravi', email: 'ravi@example.com' };
+    const { body } = await add({ ...ravi, roleId: roleId('Admin') }).expect(201);
+
+    await set('disabled', body.id).expect(200);
+
+    expect(await statusOf('ravi')).toBe('disabled');
+  });
+
+  it('keeps one Admin when two disable each other at once', async () => {
+    const { app, admin, set, idOf, roleId, add } = await withNisha();
+    const ravi = { name: 'Ravi', username: 'ravi', email: 'ravi@example.com' };
+    const { body } = await add({ ...ravi, roleId: roleId('Admin') }).expect(201);
+    const other = await signedIn(app, 'ravi');
+    const adminId = await idOf('admin');
+
+    const responses = await Promise.all([
+      set('disabled', body.id, admin),
+      set('disabled', adminId, other),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+  });
+
+  it('keeps one Admin when one demotes the other while being disabled by them', async () => {
+    for (const demoteFirst of [true, false]) {
+      const { app, admin, set, idOf, roleId, add } = await withNisha();
+      const ravi = { name: 'Ravi', username: 'ravi', email: 'ravi@example.com' };
+      const { body } = await add({ ...ravi, roleId: roleId('Admin') }).expect(201);
+      const other = await signedIn(app, 'ravi');
+      const demote = () =>
+        other.put(`/api/users/${adminId}`).send({
+          ...{ name: 'Asha Admin', username: 'admin', email: 'admin@example.com' },
+          roleId: roleId('Manager'),
+        });
+      const disable = () => set('disabled', body.id, admin);
+      const adminId = await idOf('admin');
+
+      await Promise.all(demoteFirst ? [demote(), disable()] : [disable(), demote()]);
+
+      const signedInAsRavi = (await other.get('/api/session')).status === 200;
+      const adminStillAdmin = (await admin.get('/api/users')).status === 200;
+      expect(signedInAsRavi || adminStillAdmin).toBe(true);
+    }
+  });
+
+  it('keeps their Role from being deleted', async () => {
+    const { set, admin, add } = await withNisha();
+    const { body: role } = await admin.post('/api/roles').send({ name: 'Nurse' });
+    const ravi = { name: 'Ravi', username: 'ravi', email: 'ravi@example.com' };
+    const { body } = await add({ ...ravi, roleId: role.id }).expect(201);
+    await set('disabled', body.id).expect(200);
+
+    const response = await admin.delete(`/api/roles/${role.id}`);
+
+    expect(response.body.error.code).toBe('role_held');
+  });
+
+  it('refuses a status that is neither, and a User that does not exist', async () => {
+    const { set } = await withNisha();
+
+    expect((await set('asleep')).status).toBe(400);
+    expect((await set('disabled', 'made-up')).status).toBe(404);
+  });
+});
+
 describe('editing a User', () => {
   async function withNisha(dir?: string) {
     const context = await setUp(dir);
@@ -502,6 +647,7 @@ describe('who may use Users', () => {
       await agent.get('/api/users'),
       await agent.post('/api/users').send(nurse),
       await agent.put('/api/users/made-up').send(nurse),
+      await agent.put('/api/users/made-up/status').send({ status: 'disabled' }),
     ]) {
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe('forbidden');
@@ -515,5 +661,6 @@ describe('who may use Users', () => {
     await request(app).get('/api/users').expect(401);
     await request(app).post('/api/users').send(nurse).expect(401);
     await request(app).put('/api/users/made-up').send(nurse).expect(401);
+    await request(app).put('/api/users/made-up/status').send({ status: 'disabled' }).expect(401);
   });
 });

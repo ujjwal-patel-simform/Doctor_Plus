@@ -81,6 +81,8 @@ export class Users {
   protected readonly done = signal<string | null>(null);
   /** The Edit button that opened the form, to give the focus back to. */
   private editButton: HTMLElement | null = null;
+  /** The Users being disabled or enabled. */
+  private readonly changingStatus = new Set<string>();
 
   constructor() {
     // A failure is shown by the pop-up notice.
@@ -103,6 +105,25 @@ export class Users {
 
   protected logoUrl(user: User): string {
     return this.api.logoUrl(user);
+  }
+
+  /** Disables an active User, or enables a disabled one. Failures show in the pop-up notice. */
+  protected toggleStatus(user: User): void {
+    if (this.changingStatus.has(user.id)) return;
+    this.changingStatus.add(user.id);
+    this.done.set(null);
+    const status = user.status === 'disabled' ? 'active' : 'disabled';
+    this.api.setStatus(user.id, status).subscribe({
+      next: (saved) => {
+        this.changingStatus.delete(user.id);
+        // Only the status: the answer's details may be older than a save's.
+        this.users.update((users) =>
+          users.map((u) => (u.id === saved.id ? { ...u, status: saved.status } : u)),
+        );
+        this.done.set(`${saved.name} was ${status === 'disabled' ? 'disabled' : 'enabled'}.`);
+      },
+      error: () => this.changingStatus.delete(user.id),
+    });
   }
 
   protected add(): void {

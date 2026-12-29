@@ -656,4 +656,59 @@ describe('Users page', () => {
     await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
     expect(app.puts()).toHaveLength(0);
   });
+
+  const statusButton = (app: { element: HTMLElement }, label: string) =>
+    app.element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  const toast = (app: { element: HTMLElement }) =>
+    app.element.querySelector('.toast')?.textContent?.trim();
+
+  it('offers to disable or enable each User but the one signed in', async () => {
+    const app = await open('/users');
+
+    await app.shows(() => expect(statusButton(app, 'Enable Nisha Rao')).not.toBeNull());
+    expect(statusButton(app, 'Disable Asha Admin')).toBeNull();
+    expect(statusButton(app, 'Enable Asha Admin')).toBeNull();
+  });
+
+  it.each([
+    ['Ravi', 'active', 'Disable', 'disabled', 'Disabled', 'Enable', 'Ravi was disabled.'],
+    ['Ravi', 'disabled', 'Enable', 'active', 'Active', 'Disable', 'Ravi was enabled.'],
+  ])(
+    'lets Admin change %s, who is %s, with %s',
+    async (name, before, action, after, shown, next, message) => {
+      const app = await open('/users', undefined, [...USERS, user(name, 'ravi', 'r3', before)]);
+      document.body.append(app.element);
+      await app.shows(() => expect(statusButton(app, `${action} ${name}`)).not.toBeNull());
+      const pressed = statusButton(app, `${action} ${name}`)!;
+      pressed.focus();
+
+      pressed.click();
+      pressed.click();
+
+      const request = await app.edited();
+      expect(request.request.url).toBe('/api/users/ravi/status');
+      expect(request.request.body).toEqual({ status: after });
+      request.flush({ ...user(name, 'ravi', 'r3', after) });
+      await app.shows(() => expect(app.rows()[2]![5]).toBe(shown));
+      expect(statusButton(app, `${next} ${name}`)).toBe(pressed);
+      expect(document.activeElement).toBe(pressed);
+      expect(app.element.querySelector('[role="status"]')?.textContent?.trim()).toBe(message);
+      app.element.remove();
+    },
+  );
+
+  it('says why a User was not disabled, and lets Admin try again', async () => {
+    const app = await open('/users', undefined, [...USERS, user('Ravi', 'ravi', 'r3')]);
+    await app.shows(() => expect(statusButton(app, 'Disable Ravi')).not.toBeNull());
+    statusButton(app, 'Disable Ravi')!.click();
+
+    (await app.edited()).error(new ProgressEvent('error'));
+
+    await app.shows(() =>
+      expect(toast(app)).toContain('Cannot reach the server. Check your connection.'),
+    );
+    expect(app.rows()[2]![5]).toBe('Active');
+    statusButton(app, 'Disable Ravi')!.click();
+    await app.edited();
+  });
 });

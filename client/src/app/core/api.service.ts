@@ -143,6 +143,11 @@ export class ApiService {
     return this.http.put<User>(`/api/users/${userId}`, details, shownByCaller());
   }
 
+  /** A User who is disabled is signed out, and cannot sign in until enabled. */
+  setStatus(userId: string, status: User['status']): Observable<User> {
+    return this.http.put<User>(`/api/users/${userId}/status`, { status });
+  }
+
   /** Where a User's logo is read. The version stops an old one being shown. */
   logoUrl(user: User): string {
     return `/api/users/${user.id}/logo?v=${encodeURIComponent(user.logoVersion)}`;

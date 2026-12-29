@@ -3,12 +3,16 @@ import type {
   EditUserInput,
   LogoInput,
   NewUserInput,
+  StatusInput,
   UserInput,
 } from '../routes/user.routes.js';
-import type { UserService } from '../services/user.service.js';
+import { forbidden } from '../middleware/require-right.js';
+import { unauthenticated } from '../middleware/require-session.js';
+import type { Revoked, UserService } from '../services/user.service.js';
 
 const REFUSALS = {
   own_role: 'You cannot change your own Role.',
+  own_status: 'You cannot disable yourself.',
   username_taken: 'That username is already used.',
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',
@@ -18,7 +22,14 @@ const REFUSALS = {
 };
 
 /** Answers with the User, or with why there is none. */
-function send(res: Response, user: object | keyof typeof REFUSALS | undefined, status = 200) {
+function send(
+  res: Response,
+  user: object | keyof typeof REFUSALS | Revoked | undefined,
+  status = 200,
+) {
+  // Whoever asked has lost the right to since their request came in.
+  if (user === 'editor_disabled') return unauthenticated(res);
+  if (user === 'editor_forbidden') return forbidden(res);
   if (!user) {
     res.status(404).json({ error: { code: 'not_found', message: 'That User was not found.' } });
   } else if (typeof user === 'string') {
@@ -46,6 +57,12 @@ export const userController = (service: UserService) => {
     send(res, await service.edit(params.userId, body, editor.id));
   };
 
+  const setStatus: RequestHandler = async (_req, res) => {
+    const { params, body } = res.locals['input'] as StatusInput;
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.setStatus(params.userId, body.status, editor.id));
+  };
+
   const setLogo: RequestHandler = async (_req, res) => {
     const { params, body } = res.locals['input'] as LogoInput;
     send(res, await service.setLogo(params.userId, body));
@@ -67,7 +84,7 @@ export const userController = (service: UserService) => {
     res.type(found.type).send(found.content);
   };
 
-  return { list, add, edit, setLogo, removeLogo, logo };
+  return { list, add, edit, setStatus, setLogo, removeLogo, logo };
 };
 
 export type UserController = ReturnType<typeof userController>;

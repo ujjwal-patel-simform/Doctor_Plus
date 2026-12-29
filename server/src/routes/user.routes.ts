@@ -34,6 +34,8 @@ const fee = z
   .transform((text) => (text ? Number(text) : null))
   .default(null);
 
+const status = z.enum(['active', 'disabled'], { error: 'Choose active or disabled.' });
+
 const newUser = z.strictObject({
   name: required('Enter a name.', 100),
   username: required('Enter a username.', 50).regex(/^\S*$/, 'A username cannot contain spaces.'),
@@ -43,7 +45,7 @@ const newUser = z.strictObject({
   ),
   phone: optional(30),
   roleId: required(NO_ROLE, 100),
-  status: z.enum(['active', 'disabled'], { error: 'Choose active or disabled.' }).default('active'),
+  status: status.default('active'),
   // A Doctor's. Whether the registration no. is needed depends on the Role.
   registrationNo: optional(50),
   speciality: optional(100),
@@ -55,6 +57,7 @@ const newUser = z.strictObject({
 
 /** The status is not edited here, so it is left out. */
 const userDetails = newUser.omit({ status: true });
+const userStatus = z.strictObject({ status });
 const userParams = z.strictObject({ userId: z.string().max(100) });
 
 /** Anything but bytes, or nothing, is taken as an empty file. */
@@ -87,6 +90,11 @@ export interface EditUserInput {
   body: z.infer<typeof userDetails>;
 }
 
+export interface StatusInput {
+  params: z.infer<typeof userParams>;
+  body: z.infer<typeof userStatus>;
+}
+
 export function userRoutes(controller: UserController): Router {
   const router = Router();
   router.get('/', controller.list);
@@ -96,6 +104,12 @@ export function userRoutes(controller: UserController): Router {
     requireRight('edit', 'users'),
     validate({ params: userParams, body: userDetails }),
     controller.edit,
+  );
+  router.put(
+    '/:userId/status',
+    requireRight('edit', 'users'),
+    validate({ params: userParams, body: userStatus }),
+    controller.setStatus,
   );
   router.get('/:userId/logo', validate({ params: userParams }), controller.logo);
   router.put(

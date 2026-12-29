@@ -150,6 +150,12 @@ thead th {
   font-size: 13px;
 }
 
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 // Seven columns do not fit beside the sidebar on a narrow screen, so each User
 // becomes a block, with every value labelled.
 @media (max-width: 1100px) {

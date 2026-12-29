@@ -49,11 +49,11 @@ export async function sessionService(
       const matches = await verifyPassword(password, user?.passwordHash ?? dummyHash);
       if (!user || !matches) return undefined;
       attempts.succeeded(name);
-      if (user.status === 'disabled') return 'disabled';
 
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now().getTime() + LIFETIME_MS).toISOString();
-      await sessions.add({ tokenHash: hashToken(token), userId: user.id, expiresAt }, expired);
+      const session = { tokenHash: hashToken(token), userId: user.id, expiresAt };
+      if (!(await sessions.add(session, expired))) return 'disabled';
       return { token, user: await describe(user) };
     },
 

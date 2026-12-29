@@ -10,7 +10,7 @@ import type {
 } from '../repositories/user.repository.js';
 import { imageType } from './image-type.js';
 import { hashPassword } from './password.js';
-import type { BuiltIn } from './rights.js';
+import { effectiveRights, may, type BuiltIn } from './rights.js';
 
 /** The sample Users, and the built-in Role each holds. */
 const FIRST_USERS = new Map<
@@ -44,6 +44,20 @@ const roleOf = (fields: { roleId?: string }, roles: Entity<Role>[]) =>
   roles.find((role) => role.id === fields.roleId);
 
 const isDoctor = (role: Role | undefined) => role?.builtIn === 'doctor';
+
+/**
+ * Why whoever is changing a User may no longer do so: they may have been
+ * disabled, or given another Role, since their request came in. Checked in the
+ * same step as the save, so that two Admins cannot leave none between them.
+ */
+function revoked(editorId: string, users: Entity<User>[], roles: Entity<Role>[]) {
+  const editor = users.find((user) => user.id === editorId);
+  if (!editor || editor.status === 'disabled') return 'editor_disabled';
+  const rights = effectiveRights(roleOf(editor, roles));
+  return may({ rights }, 'edit', 'users') ? undefined : 'editor_forbidden';
+}
+
+export type Revoked = NonNullable<ReturnType<typeof revoked>>;
 
 /** Editing leaves the status as it is. */
 export type UserDetails = Omit<NewUser, 'status'>;
@@ -110,10 +124,26 @@ export const userService = (
    * Undefined when there is no such User.
    */
   async edit(id: string, fields: UserDetails, editorId: string) {
-    const result = await users.change<Refusal | 'own_role'>(id, (user, all, allRoles) => {
+    const result = await users.change<Revoked | Refusal | 'own_role'>(id, (user, all, allRoles) => {
+      const lost = revoked(editorId, all, allRoles);
+      if (lost) return lost;
       if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
       const others = all.filter((other) => other.id !== id);
       return refusal(fields, others, allRoles) ?? toSave(fields, allRoles);
+    });
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /**
+   * Disables or enables a User. `editorId` is the id of whoever is doing it,
+   * who cannot disable themselves. Undefined when there is no such User.
+   */
+  async setStatus(id: string, status: NewUser['status'], editorId: string) {
+    const result = await users.change<Revoked | 'own_status'>(id, (_user, all, allRoles) => {
+      const lost = revoked(editorId, all, allRoles);
+      if (lost) return lost;
+      if (id === editorId && status === 'disabled') return 'own_status';
+      return { status };
     });
     return typeof result === 'object' ? describe(result) : result;
   },

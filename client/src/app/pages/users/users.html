@@ -257,16 +257,29 @@
       <td data-label="Role">{{ roleName(user) }}</td>
       <td data-label="Status">{{ user.status === 'disabled' ? 'Disabled' : 'Active' }}</td>
       <td>
-        <button
-          #editButton
-          type="button"
-          class="btn"
-          [attr.aria-label]="'Edit ' + user.name"
-          [disabled]="saving()"
-          (click)="edit(user, editButton)"
-        >
-          Edit
-        </button>
+        <div class="row-actions">
+          <button
+            #editButton
+            type="button"
+            class="btn"
+            [attr.aria-label]="'Edit ' + user.name"
+            [disabled]="saving()"
+            (click)="edit(user, editButton)"
+          >
+            Edit
+          </button>
+          @if (!own(user)) {
+          @let action = user.status === 'disabled' ? 'Enable' : 'Disable';
+          <button
+            type="button"
+            class="btn"
+            [attr.aria-label]="action + ' ' + user.name"
+            (click)="toggleStatus(user)"
+          >
+            {{ action }}
+          </button>
+          }
+        </div>
       </td>
     </tr>
     }

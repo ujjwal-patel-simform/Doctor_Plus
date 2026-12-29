@@ -1,6 +1,7 @@
 import type { Entity } from './repository.js';
 import type { Store } from './json-store.js';
 import type { Role } from './role.repository.js';
+import { deleteSessions, type Session } from './session.repository.js';
 
 export interface User {
   username: string;
@@ -32,7 +33,7 @@ export type DoctorDetails = Pick<
 export type SampleDetails = Pick<User, 'roleId' | 'name' | 'email' | 'registrationNo'>;
 
 export const userRepository = (
-  store: Pick<Store<'users' | 'roles'>, 'repository' | 'transaction'>,
+  store: Pick<Store<'users' | 'roles' | 'sessions'>, 'repository' | 'transaction'>,
 ) => ({
   list: () => store.repository<User>('users').list(),
   get: (id: string) => store.repository<User>('users').get(id),
@@ -59,7 +60,8 @@ export const userRepository = (
   /**
    * Reads and changes a User in one step with reading the others and the Roles.
    * `change` returns the fields to save, or a refusal, which is passed back and
-   * saves nothing. Undefined when there is no such User.
+   * saves nothing. Undefined when there is no such User. A User saved as
+   * disabled loses their sessions in the same step.
    */
   change: <Refusal extends string>(
     id: string,
@@ -75,7 +77,11 @@ export const userRepository = (
       const user = all.find((u) => u.id === id);
       if (!user) return undefined;
       const result = await change(user, all, await tx.repository<Role>('roles').list());
-      return typeof result === 'string' ? result : repository.update(id, result);
+      if (typeof result === 'string') return result;
+      if (result.status === 'disabled') {
+        await deleteSessions(tx.repository<Session>('sessions'), (s) => s.userId === id);
+      }
+      return repository.update(id, result);
     }),
   /** Gives each named User those of their details that they are stored without. */
   addMissingDetails: (details: Map<string, SampleDetails>) =>
