@@ -20,4 +20,4 @@
 
 ## Comments
 
-Built and tested. The phone layout, both themes and adding by keyboard were checked in headless Chrome, not on a real phone or with a screen reader.
+Built and tested. The phone layout, both themes, and adding and closing the popup by keyboard, were checked in headless Chrome, not on a real phone or with a screen reader.

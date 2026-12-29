@@ -1,6 +1,7 @@
 <header>
   <h1>Disease master</h1>
-  @if (mayAdd()) {
+  <!-- Not before the list is read: a Disease added then would look like the whole list. -->
+  @if (mayAdd() && diseases()) {
   <button #opener type="button" class="btn" (click)="add()">Add disease</button>
   }
 </header>

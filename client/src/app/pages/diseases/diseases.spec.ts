@@ -30,7 +30,7 @@ describe('Disease master page', () => {
   async function open(
     url = '/disease-master',
     rights: Action[] = ['view', 'add'],
-    diseases: object[] = DISEASES,
+    diseases: object[] | null = DISEASES,
   ) {
     TestBed.configureTestingModule({
       providers: [
@@ -53,7 +53,7 @@ describe('Disease master page', () => {
           request.flush(sessionWith({ 'disease-master': rights }));
         }
         for (const request of server.match({ method: 'GET', url: '/api/diseases' })) {
-          request.flush({ diseases: [...diseases] });
+          if (diseases) request.flush({ diseases: [...diseases] });
         }
         for (const request of server.match('/api/health')) {
           request.flush({ status: 'ok', storage: 'ok' });
@@ -177,6 +177,13 @@ describe('Disease master page', () => {
     const app = await open('/disease-master', ['view']);
 
     await app.shows(() => expect(app.rows()).toHaveLength(3));
+    expect(app.button('Add disease')).toBeUndefined();
+  });
+
+  it('does not offer Add until the list has been read', async () => {
+    const app = await open('/disease-master', ['view', 'add'], null);
+    await app.shows(() => expect(app.text('h1')).toBe('Disease master'));
+
     expect(app.button('Add disease')).toBeUndefined();
   });
 
