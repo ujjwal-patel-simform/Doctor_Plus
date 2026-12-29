@@ -1192,5 +1192,62 @@ describe('Users page', () => {
         'Cancel',
       ]);
     });
+
+    /** Whoever is signed in here, who has the session's id. */
+    const ME = { id: 'admin', name: 'Dr Meera Shah' };
+    /** A Manager this Doctor added, beside one that someone else did. */
+    const OWN = { ...user('Gita Sen', 'gita', 'r5'), addedBy: ME };
+    const OTHERS = { ...NISHA, addedBy: { id: 'ravi', name: 'Dr Ravi Shah' } };
+    const actions = (app: Awaited<ReturnType<typeof open>>) =>
+      app
+        .all('tbody td:last-child')
+        .map((cell) =>
+          [...cell.querySelectorAll('button, span')].map((c) => c.textContent!.trim()),
+        );
+
+    it('offers Edit and Disable only on Managers they added', async () => {
+      const app = await openAsDoctor([OWN, OTHERS]);
+
+      await app.shows(() => expect(actions(app)).toEqual([['Edit', 'Disable'], ['Read only']]));
+    });
+
+    it('edits a Manager they added, who can only stay a Manager', async () => {
+      const app = await openAsDoctor([OWN]);
+      await app.openEdit('Gita Sen');
+
+      const options = [...(app.field('Role') as HTMLSelectElement).options].slice(1);
+      expect(options.filter((option) => !option.disabled).map((option) => option.value)).toEqual([
+        'r5',
+      ]);
+      app.fill({ Name: 'Gita Rao' });
+      app.save();
+
+      const request = await app.edited();
+      expect(request.request.body).toMatchObject({ name: 'Gita Rao', roleId: 'r5' });
+      request.flush({ ...OWN, name: 'Gita Rao' });
+      await app.shows(() => expect(app.rows()[0]![0]).toBe('Gita Rao'));
+    });
+
+    it('is told beside the Role that it cannot be changed', async () => {
+      const app = await openAsDoctor([OWN]);
+      await app.openEdit('Gita Sen');
+      app.save();
+
+      const message = 'You cannot change a Manager’s Role.';
+      refused(await app.edited(), 'role_fixed', message);
+
+      await app.shows(() => expect(app.errorOf('Role')).toBe(message));
+    });
+
+    it('disables and enables a Manager they added', async () => {
+      const app = await openAsDoctor([OWN]);
+      await app.shows(() => expect(app.button('Disable')).toBeDefined());
+      app.button('Disable')!.click();
+
+      const request = await app.edited();
+      expect(request.request.body).toEqual({ status: 'disabled' });
+      request.flush({ ...OWN, status: 'disabled' });
+      await app.shows(() => expect(app.button('Enable')).toBeDefined());
+    });
   });
 });

@@ -59,6 +59,7 @@ type Refusal =
   | 'email_deleted_ask_admin'
   | 'manager_deleted'
   | 'role_not_allowed'
+  | 'role_fixed'
   | 'role_unavailable'
   | 'registration_required';
 
@@ -105,14 +106,16 @@ function roleHeldBy(id: string, users: Entity<User>[], roles: Entity<Role>[]) {
 
 /**
  * Why the editor may not change this User, if they may not. A Doctor changes
- * nobody: a User they cannot see is as if there were none.
+ * only the Managers they added, and a User they cannot see is as if there were
+ * none.
  */
 function barred(editorId: string, user: User, users: Entity<User>[], roles: Entity<Role>[]) {
   const lost = revoked(editorId, users, roles);
   if (lost) return lost;
   const editor = roleHeldBy(editorId, users, roles);
   if (!isDoctor(editor)) return undefined;
-  return visibleTo(editor, user, roles) ? 'editor_forbidden' : 'not_found';
+  if (!visibleTo(editor, user, roles)) return 'not_found';
+  return user.addedById === editorId ? undefined : 'editor_forbidden';
 }
 
 /** What may be given when restoring a User whose Role is deleted. */
@@ -133,8 +136,11 @@ function doctorRefusal(
   const manager = roles.find((role) => role.builtIn === 'manager');
   if (!manager || manager.deleted) return 'manager_deleted';
   if (fields.roleId !== manager.id) return 'role_not_allowed';
-  const found = refusal(fields, others, roles);
-  // Nothing is told about a deleted User whom the Doctor may not restore.
+  return askAdmin(refusal(fields, others, roles));
+}
+
+/** Nothing is told about a deleted User whom a Doctor may not restore. */
+function askAdmin(found: Refusal | undefined): Refusal | undefined {
   if (found === 'username_deleted') return 'username_deleted_ask_admin';
   if (found === 'email_deleted') return 'email_deleted_ask_admin';
   return found;
@@ -254,15 +260,19 @@ export const userService = (
 
     /**
      * Replaces a User's details. The text must already be trimmed. `editorId` is
-     * the id of whoever is editing, who cannot change their own Role.
+     * the id of whoever is editing, who cannot change their own Role. A Doctor
+     * cannot change anyone's.
      * Undefined when there is no such User.
      */
     async edit(id: string, fields: UserDetails, editorId: string) {
       const result = await change<Refusal | 'own_role'>(id, editorId, (user, all, allRoles) => {
         if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
+        const asDoctor = isDoctor(roleHeldBy(editorId, all, allRoles));
+        if (asDoctor && user.roleId !== fields.roleId) return 'role_fixed';
         const others = all.filter((other) => other.id !== id);
+        const found = refusal(fields, others, allRoles);
         return (
-          refusal(fields, others, allRoles) ?? {
+          (asDoctor ? askAdmin(found) : found) ?? {
             ...toSave(fields, allRoles),
             ...updatedBy(editorId),
           }
@@ -289,7 +299,9 @@ export const userService = (
      * User to delete.
      */
     async remove(id: string, editorId: string) {
-      const result = await change<'own_delete'>(id, editorId, () => {
+      const result = await change<'own_delete' | Revoked>(id, editorId, (_user, all, allRoles) => {
+        // A Doctor does not delete or restore yet.
+        if (isDoctor(roleHeldBy(editorId, all, allRoles))) return 'editor_forbidden';
         if (id === editorId) return 'own_delete';
         return { deleted: true, ...updatedBy(editorId) };
       });
@@ -311,6 +323,8 @@ export const userService = (
       const result = await users.change<Result>(id, (user, all, allRoles) => {
         const why = barred(editorId, user, all, allRoles);
         if (why) return why;
+        // A Doctor does not delete or restore yet.
+        if (isDoctor(roleHeldBy(editorId, all, allRoles))) return 'editor_forbidden';
         const kept = roleOf(user, allRoles);
         // Nothing to restore, so nobody has updated them.
         if (!user.deleted) return { deleted: false };

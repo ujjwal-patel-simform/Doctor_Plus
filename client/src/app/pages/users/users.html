@@ -279,7 +279,7 @@
       <td data-label="Added by">{{ user.addedBy?.name ?? '—' }}</td>
       <td data-label="Last updated">{{ lastUpdated(user) }}</td>
       <td>
-        @if (asDoctor()) {
+        @if (!mayChange(user)) {
         <span class="muted">Read only</span>
         } @else {
         <div class="row-actions">
@@ -304,6 +304,8 @@
           >
             {{ action }}
           </button>
+          <!-- A Doctor does not delete or restore yet. -->
+          @if (!asDoctor()) {
           <button
             type="button"
             class="btn"
@@ -313,6 +315,7 @@
           >
             Delete
           </button>
+          }
           }
         </div>
         }

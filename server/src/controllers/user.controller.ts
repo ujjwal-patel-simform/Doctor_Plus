@@ -22,6 +22,7 @@ const REFUSALS = {
   email_deleted_ask_admin: 'A deleted User has that email. Ask the Admin.',
   manager_deleted: 'The Manager Role has been deleted. Ask the Admin.',
   role_not_allowed: 'You can only add a Manager.',
+  role_fixed: 'You cannot change a Manager’s Role.',
   username_taken: 'That username is already used.',
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',

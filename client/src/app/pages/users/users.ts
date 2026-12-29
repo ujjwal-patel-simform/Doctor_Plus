@@ -35,6 +35,7 @@ const REFUSED_FIELDS = new Map<unknown, Field>([
   ['role_needed', 'roleId'],
   ['own_role', 'roleId'],
   ['role_not_allowed', 'roleId'],
+  ['role_fixed', 'roleId'],
   ['username_deleted_ask_admin', 'username'],
   ['email_deleted_ask_admin', 'email'],
   ['registration_required', 'registrationNo'],
@@ -98,7 +99,7 @@ export class Users {
   private readonly roles = signal<RoleChoice[]>([]);
   /** The Roles that can be given to a User. */
   protected readonly choices = computed(() => this.roles().filter((role) => !role.deleted));
-  /** Whether a Doctor is signed in, who may only view and add Managers. */
+  /** Whether a Doctor is signed in, who sees only Managers. */
   protected readonly asDoctor = computed(
     () => this.session.session()?.role?.builtIn === 'doctor',
   );
@@ -173,6 +174,11 @@ export class Users {
   /** Whether the signed-in User may give someone this Role. */
   protected mayGive(role: RoleChoice): boolean {
     return !this.asDoctor() || role.builtIn === 'manager';
+  }
+
+  /** Whether the signed-in User may change this one: a Doctor only those they added. */
+  protected mayChange(user: User): boolean {
+    return !this.asDoctor() || user.addedBy?.id === this.session.session()?.id;
   }
 
   protected roleName(user: User): string {

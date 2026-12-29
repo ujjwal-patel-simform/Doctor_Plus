@@ -253,3 +253,131 @@ describe('a Doctor and one User', () => {
     await meera.get(`${url}/logo`).expect(200);
   });
 });
+
+/** `gita`, a Manager that the Doctor `meera` added. */
+async function withOwnManager() {
+  const context = await setUp();
+  const added = await context.meera.post('/api/users').send(context.person('gita')).expect(201);
+  const id = added.body.id as string;
+  return { ...context, id, url: `/api/users/${id}` };
+}
+
+describe('a Doctor and a Manager they added', () => {
+  it('edits their details, and is shown as who last updated them', async () => {
+    const { meera, url, idOf, person } = await withOwnManager();
+
+    const response = await meera
+      .put(url)
+      .send({ ...person('gita'), name: 'Gita Sen', phone: '555-0101' })
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      name: 'Gita Sen',
+      phone: '555-0101',
+      addedBy: { id: await idOf('meera') },
+      lastUpdated: { by: { id: await idOf('meera'), name: 'Dr Meera Shah' } },
+    });
+  });
+
+  it('disables and enables them, and is shown as who last updated them', async () => {
+    const { app, admin, meera, url, idOf } = await withOwnManager();
+    const gita = await signedIn(app, 'gita');
+    const by = { id: await idOf('meera'), name: 'Dr Meera Shah' };
+
+    for (const status of ['disabled', 'active']) {
+      await admin.put(`${url}/status`).send({ status: 'active' }).expect(200);
+      const response = await meera.put(`${url}/status`).send({ status }).expect(200);
+
+      expect(response.body).toMatchObject({ status, lastUpdated: { by } });
+    }
+    await gita.get('/api/session').expect(401);
+    await signedIn(app, 'gita');
+  });
+
+  it.each(['Admin', 'Doctor', 'a custom Role'])('cannot make them %s', async (role) => {
+    const { admin, meera, url, list, person } = await withOwnManager();
+    const custom = (await admin.post('/api/roles').send({ name: 'Nurse' }).expect(201)).body;
+    const body =
+      role === 'a custom Role' ? { ...person('gita'), roleId: custom.id } : person('gita', role);
+    const before = await list();
+
+    const response = await meera.put(url).send(body).expect(409);
+
+    expect(response.body.error).toEqual({
+      code: 'role_fixed',
+      message: 'You cannot change a Manager’s Role.',
+    });
+    expect(await list()).toEqual(before);
+  });
+
+  it.each([
+    ['username', 'username_deleted_ask_admin'],
+    ['email', 'email_deleted_ask_admin'],
+  ])('is told only to ask the Admin about a deleted User’s %s', async (field, code) => {
+    const { admin, meera, url, idOf, person } = await withOwnManager();
+    await admin.delete(`/api/users/${await idOf('manager')}`).expect(200);
+    const taken = person('manager')[field as 'username' | 'email'];
+
+    const response = await meera
+      .put(url)
+      .send({ ...person('gita'), [field]: taken })
+      .expect(409);
+
+    expect(response.body.error.code).toBe(code);
+  });
+
+  it('cannot delete or restore them', async () => {
+    const { admin, meera, url } = await withOwnManager();
+
+    await meera.delete(url).expect(403);
+    await admin.delete(url).expect(200);
+    await meera.post(`${url}/restore`).send({}).expect(403);
+  });
+
+  it('answers not found once they hold another Role, until they are a Manager again', async () => {
+    const { admin, meera, url, person } = await withOwnManager();
+    await admin.put(url).send(person('gita', 'Admin')).expect(200);
+
+    await meera.put(url).send(person('gita')).expect(404);
+    await meera.put(`${url}/status`).send({ status: 'disabled' }).expect(404);
+
+    await admin.put(url).send(person('gita')).expect(200);
+    await meera.put(url).send(person('gita')).expect(200);
+  });
+
+  it('is read-only to another Doctor', async () => {
+    const { app, admin, url, person } = await withOwnManager();
+    await admin.post('/api/users').send(person('ravi', 'Doctor')).expect(201);
+    const ravi = await signedIn(app, 'ravi');
+
+    await ravi.put(url).send(person('gita')).expect(403);
+    await ravi.put(`${url}/status`).send({ status: 'disabled' }).expect(403);
+  });
+
+  it.each([
+    ['disabled', 401],
+    ['deleted', 401],
+    ['given another Role', 403],
+  ])('is closed to a Doctor who is %s', async (what, expected) => {
+    const { admin, meera, url, idOf, person } = await withOwnManager();
+    const doctor = `/api/users/${await idOf('meera')}`;
+    if (what === 'disabled') {
+      await admin.put(`${doctor}/status`).send({ status: 'disabled' }).expect(200);
+    } else if (what === 'deleted') {
+      await admin.delete(doctor).expect(200);
+    } else {
+      const details = { ...person('meera'), name: 'Dr Meera Shah' };
+      await admin.put(doctor).send(details).expect(200);
+    }
+
+    await meera.put(url).send(person('gita')).expect(expected);
+    await meera.put(`${url}/status`).send({ status: 'disabled' }).expect(expected);
+  });
+
+  it('can still be changed by an Admin', async () => {
+    const { admin, url, person } = await withOwnManager();
+
+    await admin.put(url).send(person('gita')).expect(200);
+    await admin.put(`${url}/status`).send({ status: 'disabled' }).expect(200);
+  });
+});
