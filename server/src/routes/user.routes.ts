@@ -12,7 +12,27 @@ const required = (message: string, length: number) =>
     .min(1, message)
     .max(...atMost(length));
 
+const optional = (length: number) =>
+  z
+    .string()
+    .trim()
+    .max(...atMost(length))
+    .default('');
+
 const NO_ROLE = 'Choose a Role.';
+const BAD_FEE = 'Enter a fee of zero or more, such as 500 or 499.50.';
+
+/**
+ * Sent as a number or as text, and checked as text either way, so that a stored
+ * fee can always be sent back. Null and blank mean no fee.
+ */
+const fee = z
+  .union([z.number().transform(String), z.null().transform(() => ''), z.string().trim()], {
+    error: BAD_FEE,
+  })
+  .pipe(z.string().regex(/^(\d{1,7}(\.\d{1,2})?)?$/, BAD_FEE))
+  .transform((text) => (text ? Number(text) : null))
+  .default(null);
 
 const newUser = z.strictObject({
   name: required('Enter a name.', 100),
@@ -21,13 +41,16 @@ const newUser = z.strictObject({
     z.regexes.email,
     'Enter a valid email address.',
   ),
-  phone: z
-    .string()
-    .trim()
-    .max(...atMost(30))
-    .default(''),
+  phone: optional(30),
   roleId: required(NO_ROLE, 100),
   status: z.enum(['active', 'disabled'], { error: 'Choose active or disabled.' }).default('active'),
+  // A Doctor's. Whether the registration no. is needed depends on the Role.
+  registrationNo: optional(50),
+  speciality: optional(100),
+  qualification: optional(100),
+  fee,
+  clinicName: optional(100),
+  clinicAddress: optional(300),
 });
 
 /** The status is not edited here, so it is left out. */

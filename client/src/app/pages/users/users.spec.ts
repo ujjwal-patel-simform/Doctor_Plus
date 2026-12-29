@@ -4,15 +4,21 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { App } from '../../app';
 import { routes } from '../../app.routes';
-import { Action } from '../../core/api.service';
+import { Action, BuiltIn } from '../../core/api.service';
 import { errorInterceptor } from '../../core/error.interceptor';
 import { sessionWith } from '../../testing/session';
 
-const role = (id: string, name: string, deleted = false) => ({
+const role = (id: string, name: string, deleted = false, builtIn: BuiltIn | null = null) => ({
   ...{ id, name, deleted },
-  ...{ builtIn: null, rights: {} },
+  ...{ builtIn, rights: {} },
 });
-const ROLES = [role('r1', 'Admin'), role('r3', 'Front desk'), role('r4', 'Porter', true)];
+/** The built-in Doctor Role is here under another name. */
+const ROLES = [
+  role('r1', 'Admin'),
+  role('r2', 'Physician', false, 'doctor'),
+  role('r3', 'Front desk'),
+  role('r4', 'Porter', true),
+];
 
 const user = (name: string, username: string, roleId: string, status = 'active', phone = '') => ({
   ...{ id: username, name, username, roleId, status, phone },
@@ -28,6 +34,7 @@ describe('Users page', () => {
   async function open(
     url: string,
     userRights: Action[] = ['view', 'add', 'edit', 'delete'],
+    users: object[] = USERS,
   ) {
     TestBed.configureTestingModule({
       providers: [
@@ -51,7 +58,7 @@ describe('Users page', () => {
           request.flush({ ...sessionWith({ users: userRights }), id: 'admin' });
         }
         for (const request of server.match({ method: 'GET', url: '/api/users' })) {
-          request.flush({ users: USERS });
+          request.flush({ users });
         }
         for (const request of server.match({ method: 'GET', url: '/api/roles' })) {
           request.flush({ roles: ROLES });
@@ -80,7 +87,7 @@ describe('Users page', () => {
     };
     /** Opens the form once the page is there. */
     const openForm = async () => {
-      await shows(() => expect(rows()).toHaveLength(2));
+      await shows(() => expect(rows().length).toBeGreaterThan(0));
       button('Add user')!.click();
       await shows(() => expect(element.querySelector('form')).not.toBeNull());
     };
@@ -133,6 +140,21 @@ describe('Users page', () => {
     message: string,
   ) => request.flush({ error: { code, message } }, { status: 409, statusText: 'Conflict' });
 
+  const DOCTOR_LABELS = [
+    'Registration no.',
+    'Speciality (optional)',
+    'Qualification (optional)',
+    'Fee (optional)',
+    'Clinic name (optional)',
+    'Clinic address (optional)',
+  ];
+  /** The labels of the fields that are not hidden. */
+  const labels = (app: { all: (selector: string) => Element[] }) =>
+    app
+      .all('form label')
+      .filter((label) => !label.closest('[hidden]'))
+      .map((label) => label.textContent!.trim());
+
   it('is linked from the sidebar for Admin', async () => {
     const app = await open('/');
 
@@ -169,7 +191,7 @@ describe('Users page', () => {
 
     await app.openForm();
 
-    expect(app.all('form label').map((label) => label.textContent!.trim())).toEqual([
+    expect(labels(app)).toEqual([
       'Name',
       'Username',
       'Email',
@@ -179,7 +201,7 @@ describe('Users page', () => {
     ]);
     const options = (label: string) =>
       [...(app.field(label) as HTMLSelectElement).options].map((o) => o.textContent!.trim());
-    expect(options('Role')).toEqual(['Choose a Role', 'Admin', 'Front desk']);
+    expect(options('Role')).toEqual(['Choose a Role', 'Admin', 'Physician', 'Front desk']);
     expect(options('Status')).toEqual(['Active', 'Disabled']);
     expect(app.field('Status').value).toBe('active');
   });
@@ -413,5 +435,99 @@ describe('Users page', () => {
     // Still their own, under a new username.
     app.editButton('Asha Rao').click();
     await app.shows(() => expect(app.field('Role')?.disabled).toBe(true));
+  });
+
+  /** Picks a Role as a user would, so that the page hears of it. */
+  const choose = (app: { field: (label: string) => Element }, roleId: string) => {
+    const select = app.field('Role') as HTMLSelectElement;
+    select.value = roleId;
+    select.dispatchEvent(new Event('change'));
+  };
+  const DETAILS = {
+    registrationNo: 'MH-2041',
+    speciality: 'Paediatrics',
+    qualification: 'MBBS',
+    fee: '600',
+    clinicName: 'Rao Child Clinic',
+    clinicAddress: '12 MG Road',
+  };
+  const fillDetails = (app: { fill: (values: Record<string, string>) => void }) =>
+    app.fill(
+      Object.fromEntries(Object.values(DETAILS).map((value, i) => [DOCTOR_LABELS[i]!, value])),
+    );
+
+  it('asks for Doctor details only while the built-in Doctor Role is chosen', async () => {
+    const app = await open('/users');
+    await app.openForm();
+    expect(labels(app)).not.toContain('Registration no.');
+
+    choose(app, 'r2');
+
+    await app.shows(() => expect(labels(app).slice(6)).toEqual(DOCTOR_LABELS));
+
+    choose(app, 'r3');
+
+    await app.shows(() => expect(labels(app)).not.toContain('Registration no.'));
+  });
+
+  it('adds a Doctor with their details', async () => {
+    const app = await open('/users');
+    await app.openForm();
+    app.fill(NEW);
+    choose(app, 'r2');
+    await app.shows(() => expect(labels(app)).toContain('Registration no.'));
+    fillDetails(app);
+
+    app.save();
+
+    expect((await app.sent()).request.body).toMatchObject({ roleId: 'r2', ...DETAILS });
+  });
+
+  it('keeps what was typed, but does not send it, when the Role is another', async () => {
+    const app = await open('/users');
+    await app.openForm();
+    choose(app, 'r2');
+    await app.shows(() => expect(labels(app)).toContain('Registration no.'));
+    fillDetails(app);
+    choose(app, 'r3');
+    await app.shows(() => expect(labels(app)).not.toContain('Registration no.'));
+
+    app.save();
+
+    expect(Object.keys((await app.sent()).request.body as object)).not.toContain('registrationNo');
+    expect(app.field('Registration no.').value).toBe('MH-2041');
+  });
+
+  it('opens a Doctor’s details, and brings them back after another Role', async () => {
+    const meera = {
+      ...user('Meera Shah', 'meera', 'r2'),
+      ...{ ...DETAILS, fee: 0 },
+    };
+    const app = await open('/users', undefined, [...USERS, meera]);
+    await app.openEdit('Meera Shah');
+    const values = () => DOCTOR_LABELS.map((label) => app.field(label).value);
+    const stored = Object.values({ ...DETAILS, fee: '0' });
+    expect(labels(app)).toContain('Registration no.');
+    expect(values()).toEqual(stored);
+
+    choose(app, 'r3');
+    choose(app, 'r2');
+
+    await app.shows(() => expect(labels(app)).toContain('Registration no.'));
+    expect(values()).toEqual(stored);
+  });
+
+  it('shows that a registration no. is needed beside its field', async () => {
+    const app = await open('/users');
+    await app.openForm();
+    choose(app, 'r2');
+    app.save();
+
+    refused(await app.sent(), 'registration_required', 'Enter a registration no.');
+
+    await app.shows(() =>
+      expect(app.errorOf('Registration no.')).toBe('Enter a registration no.'),
+    );
+    expect(app.all('[role="alert"]')).toHaveLength(1);
   });
 });

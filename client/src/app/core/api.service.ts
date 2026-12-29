@@ -46,10 +46,30 @@ export interface User {
   phone: string;
   roleId: string | null;
   status: 'active' | 'disabled';
+  /** This and the five below are a Doctor's, and are kept if the Role changes. */
+  registrationNo: string;
+  speciality: string;
+  qualification: string;
+  fee: number | null;
+  clinicName: string;
+  clinicAddress: string;
 }
 
+type DoctorField =
+  | 'registrationNo'
+  | 'speciality'
+  | 'qualification'
+  | 'fee'
+  | 'clinicName'
+  | 'clinicAddress';
+
 /** What Admin fills in to add a User. The server checks it. */
-export type NewUser = Record<'name' | 'username' | 'email' | 'phone' | 'roleId' | 'status', string>;
+export type NewUser = Record<
+  'name' | 'username' | 'email' | 'phone' | 'roleId' | 'status',
+  string
+> &
+  // Sent only for a Doctor.
+  Partial<Record<DoctorField, string>>;
 
 /** What Admin may change about a User. The status is not edited with these. */
 export type UserDetails = Omit<NewUser, 'status'>;

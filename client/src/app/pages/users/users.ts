@@ -21,6 +21,7 @@ const REFUSED_FIELDS = new Map<unknown, Field>([
   ['email_taken', 'email'],
   ['role_unavailable', 'roleId'],
   ['own_role', 'roleId'],
+  ['registration_required', 'registrationNo'],
 ]);
 
 /** What is wrong with each field, and with the form as a whole. */
@@ -63,6 +64,12 @@ export class Users {
     const target = this.target();
     return target ? [target] : [];
   });
+  /** The Role picked in the open form. */
+  protected readonly chosenRole = signal('');
+  /** Whether that is the built-in Doctor Role, whatever it is called. */
+  protected readonly doctor = computed(
+    () => this.roles().find((role) => role.id === this.chosenRole())?.builtIn === 'doctor',
+  );
   protected readonly adding = computed(() => this.target() === 'new');
   protected readonly saving = signal(false);
   protected readonly errors = signal<Errors>({});
@@ -102,6 +109,10 @@ export class Users {
   private show(target: User | 'new'): void {
     this.errors.set({});
     this.done.set(null);
+    // A form that is already open keeps what was picked in it.
+    if (target !== this.target()) {
+      this.chosenRole.set(target === 'new' ? '' : (target.roleId ?? ''));
+    }
     this.target.set(target);
     this.afterRender(() => this.form()?.nativeElement.querySelector('input')?.focus());
   }

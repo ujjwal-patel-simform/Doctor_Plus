@@ -12,10 +12,22 @@ export interface User {
   phone?: string;
   /** A User without one is active. */
   status?: 'active' | 'disabled';
+  /** This and the five below are a Doctor's. They stay if the Role changes. */
+  registrationNo?: string;
+  speciality?: string;
+  qualification?: string;
+  fee?: number | null;
+  clinicName?: string;
+  clinicAddress?: string;
 }
 
+export type DoctorDetails = Pick<
+  User,
+  'registrationNo' | 'speciality' | 'qualification' | 'fee' | 'clinicName' | 'clinicAddress'
+>;
+
 /** What a sample User is given if stored without it. */
-export type SampleDetails = Pick<User, 'roleId' | 'name' | 'email'>;
+export type SampleDetails = Pick<User, 'roleId' | 'name' | 'email' | 'registrationNo'>;
 
 export const userRepository = (
   store: Pick<Store<'users' | 'roles'>, 'repository' | 'transaction'>,

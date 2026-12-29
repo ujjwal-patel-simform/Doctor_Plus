@@ -8,6 +8,16 @@ import { appOn, PASSWORD } from './test-app.js';
 
 type Row = Record<string, unknown>;
 
+/** The Doctor details of a User who has none. */
+const NO_DETAILS = {
+  registrationNo: '',
+  speciality: '',
+  qualification: '',
+  fee: null,
+  clinicName: '',
+  clinicAddress: '',
+};
+
 async function signedIn(app: Express, username: string) {
   const agent = request.agent(app);
   await agent.post('/api/session').send({ username, password: PASSWORD }).expect(200);
@@ -49,6 +59,8 @@ describe('listing Users', () => {
         phone: '',
         roleId: roleId(role!),
         status: 'active',
+        ...NO_DETAILS,
+        ...(username === 'meera' && { registrationNo: 'SAMPLE-101' }),
       })),
     );
   });
@@ -81,7 +93,7 @@ describe('adding a User', () => {
     const response = await add({ name: '  Nisha Rao ', username: ' nisha ' });
 
     expect(response.status).toBe(201);
-    expect(response.body).toEqual({ id: expect.any(String), ...nurse });
+    expect(response.body).toEqual({ id: expect.any(String), ...nurse, ...NO_DETAILS });
     expect(await list()).toContainEqual(response.body);
   });
 
@@ -212,11 +224,15 @@ describe('editing a User', () => {
       phone: '555-0199',
       roleId: roleId('Doctor'),
     };
+    const registrationNo = 'MH-7';
 
-    const response = await edit({ ...changes, name: ' Nisha Shah ' });
+    const response = await edit({ ...changes, registrationNo, name: ' Nisha Shah ' });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ id, ...changes, status: 'active' });
+    expect(response.body).toEqual({
+      ...{ id, ...changes, status: 'active' },
+      ...{ ...NO_DETAILS, registrationNo },
+    });
     expect(await list()).toContainEqual(response.body);
   });
 
@@ -340,6 +356,139 @@ describe('editing a User', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.roleId).toBe(roleId('Manager'));
+  });
+});
+
+describe('Doctor details', () => {
+  const DETAILS = {
+    registrationNo: 'MH-2041',
+    speciality: 'Paediatrics',
+    qualification: 'MBBS, MD',
+    fee: 600,
+    clinicName: 'Rao Child Clinic',
+    clinicAddress: '12 MG Road, Pune',
+  };
+  async function withDoctor() {
+    const context = await setUp();
+    const doctor = { ...context.nurse, ...DETAILS, roleId: context.roleId('Doctor') };
+    const { body } = await context.add(doctor).expect(201);
+    // The status is not edited, and undefined is not sent.
+    const details = { ...doctor, status: undefined };
+    const edit = (changes: Row = {}) =>
+      context.admin.put(`/api/users/${body.id}`).send({ ...details, ...changes });
+    const stored = async () => (await context.list()).find((user) => user['id'] === body.id)!;
+    return { ...context, doctor, added: body as Row, edit, stored };
+  }
+
+  it('saves them, trimmed, and lists them', async () => {
+    const { added, stored, edit } = await withDoctor();
+    expect(added).toMatchObject(DETAILS);
+    expect(await stored()).toEqual(added);
+
+    const response = await edit({ speciality: '  Cardiology ', fee: ' 750.50 ' });
+
+    expect(response.body).toMatchObject({ speciality: 'Cardiology', fee: 750.5 });
+  });
+
+  it('needs only the registration no.', async () => {
+    const { add, roleId } = await setUp();
+
+    const response = await add({ roleId: roleId('Doctor'), registrationNo: ' MH-1 ' });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ ...NO_DETAILS, registrationNo: 'MH-1' });
+  });
+
+  it.each([undefined, '  '])('refuses a Doctor with the registration no. %j', async (value) => {
+    const { add, edit, list } = await withDoctor();
+    const before = await list();
+    const other = { username: 'ravi', email: 'ravi@example.com', roleId: before[2]!['roleId'] };
+
+    for (const response of [
+      await add({ ...other, registrationNo: value }),
+      await edit({ registrationNo: value }),
+    ]) {
+      expect(response.status).toBe(409);
+      expect(response.body.error).toEqual({
+        code: 'registration_required',
+        message: 'Enter a registration no.',
+      });
+    }
+    expect(await list()).toEqual(before);
+  });
+
+  it.each([0, '0', '', null])('accepts the fee %j', async (fee) => {
+    const { edit } = await withDoctor();
+
+    const response = await edit({ fee });
+
+    expect(response.status).toBe(200);
+    expect(response.body.fee).toBe(fee === '' || fee === null ? null : 0);
+  });
+
+  it.each([-1, '-1', 'free', '1e3', '9'.repeat(400), true, 1e-7, 12345678901, '0.00000001'])('refuses the fee %j', async (fee) => {
+    const { edit, stored } = await withDoctor();
+
+    const response = await edit({ fee });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toContainEqual({
+      field: 'body.fee',
+      message: 'Enter a fee of zero or more, such as 500 or 499.50.',
+    });
+    expect((await stored())['fee']).toBe(600);
+  });
+
+  it.each([
+    ['registrationNo', 50],
+    ['speciality', 100],
+    ['qualification', 100],
+    ['clinicName', 100],
+    ['clinicAddress', 300],
+  ])('limits the %s to %i characters', async (field, length) => {
+    const { edit } = await withDoctor();
+    await edit({ [field]: 'a'.repeat(length) }).expect(200);
+
+    const response = await edit({ [field]: 'a'.repeat(length + 1) });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toContainEqual({
+      field: `body.${field}`,
+      message: `Use ${length} characters or fewer.`,
+    });
+  });
+
+  it('follows the built-in Doctor Role when it is renamed', async () => {
+    const { admin, edit, roleId } = await withDoctor();
+    await admin.patch(`/api/roles/${roleId('Doctor')}`).send({ name: 'Physician' }).expect(200);
+
+    const response = await edit({ registrationNo: '' });
+
+    expect(response.body.error.code).toBe('registration_required');
+  });
+
+  it('keeps them, unchanged and not required, while the Role is another', async () => {
+    const { edit, stored, roleId } = await withDoctor();
+    const manager = roleId('Manager');
+
+    await edit({ roleId: manager, registrationNo: undefined, fee: undefined }).expect(200);
+    await edit({ roleId: manager, registrationNo: '', speciality: 'Other' }).expect(200);
+
+    expect(await stored()).toMatchObject({ ...DETAILS, roleId: manager });
+  });
+
+  it('does not save them for a User who is not a Doctor', async () => {
+    const { add } = await setUp();
+
+    const response = await add(DETAILS);
+
+    expect(response.body).toMatchObject(NO_DETAILS);
+  });
+
+  it('gives meera a sample registration no.', async () => {
+    const { list } = await setUp();
+
+    expect((await list())[2]).toMatchObject({ ...NO_DETAILS, registrationNo: 'SAMPLE-101' });
   });
 });
 

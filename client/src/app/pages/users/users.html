@@ -83,6 +83,7 @@
       id="user-role"
       name="roleId"
       [disabled]="ownRole"
+      (change)="chosenRole.set($any($event.target).value)"
       [attr.aria-invalid]="errors().roleId ? 'true' : null"
       [attr.aria-describedby]="
         errors().roleId ? 'user-role-error' : ownRole ? 'user-role-hint' : null
@@ -108,6 +109,101 @@
     </select>
   </div>
   }
+  <!-- Disabled while hidden, so that it is not sent, but what was typed stays. -->
+  <fieldset [hidden]="!doctor()" [disabled]="!doctor()">
+    <legend>Doctor details</legend>
+    <div>
+      <label for="user-registration">Registration no.</label>
+      <input
+        id="user-registration"
+        name="registrationNo"
+        [value]="user?.registrationNo ?? ''"
+        maxlength="50"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().registrationNo ? 'true' : null"
+        [attr.aria-describedby]="errors().registrationNo ? 'user-registration-error' : null"
+      />
+      @if (errors().registrationNo; as message) {
+      <p id="user-registration-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-speciality">Speciality <span class="muted">(optional)</span></label>
+      <input
+        id="user-speciality"
+        name="speciality"
+        [value]="user?.speciality ?? ''"
+        maxlength="100"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().speciality ? 'true' : null"
+        [attr.aria-describedby]="errors().speciality ? 'user-speciality-error' : null"
+      />
+      @if (errors().speciality; as message) {
+      <p id="user-speciality-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-qualification">Qualification <span class="muted">(optional)</span></label>
+      <input
+        id="user-qualification"
+        name="qualification"
+        [value]="user?.qualification ?? ''"
+        maxlength="100"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().qualification ? 'true' : null"
+        [attr.aria-describedby]="errors().qualification ? 'user-qualification-error' : null"
+      />
+      @if (errors().qualification; as message) {
+      <p id="user-qualification-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-fee">Fee <span class="muted">(optional)</span></label>
+      <input
+        id="user-fee"
+        name="fee"
+        [value]="user?.fee ?? ''"
+        maxlength="10"
+        inputmode="decimal"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().fee ? 'true' : null"
+        [attr.aria-describedby]="errors().fee ? 'user-fee-error' : null"
+      />
+      @if (errors().fee; as message) {
+      <p id="user-fee-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-clinic-name">Clinic name <span class="muted">(optional)</span></label>
+      <input
+        id="user-clinic-name"
+        name="clinicName"
+        [value]="user?.clinicName ?? ''"
+        maxlength="100"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().clinicName ? 'true' : null"
+        [attr.aria-describedby]="errors().clinicName ? 'user-clinic-name-error' : null"
+      />
+      @if (errors().clinicName; as message) {
+      <p id="user-clinic-name-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label for="user-clinic-address">Clinic address <span class="muted">(optional)</span></label>
+      <input
+        id="user-clinic-address"
+        name="clinicAddress"
+        [value]="user?.clinicAddress ?? ''"
+        maxlength="300"
+        autocomplete="off"
+        [attr.aria-invalid]="errors().clinicAddress ? 'true' : null"
+        [attr.aria-describedby]="errors().clinicAddress ? 'user-clinic-address-error' : null"
+      />
+      @if (errors().clinicAddress; as message) {
+      <p id="user-clinic-address-error" class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+  </fieldset>
   @if (errors().form; as message) {
   <p class="error whole" role="alert">{{ message }}</p>
   }

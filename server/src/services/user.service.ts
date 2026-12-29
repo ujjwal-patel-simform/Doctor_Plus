@@ -1,14 +1,22 @@
 import type { Entity } from '../repositories/repository.js';
 import type { Role, RoleRepository } from '../repositories/role.repository.js';
-import type { SampleDetails, User, UserRepository } from '../repositories/user.repository.js';
+import type {
+  DoctorDetails,
+  SampleDetails,
+  User,
+  UserRepository,
+} from '../repositories/user.repository.js';
 import { hashPassword } from './password.js';
 import type { BuiltIn } from './rights.js';
 
 /** The sample Users, and the built-in Role each holds. */
-const FIRST_USERS = new Map<string, { builtIn: BuiltIn; name: string }>([
+const FIRST_USERS = new Map<
+  string,
+  { builtIn: BuiltIn; name: string; registrationNo?: string }
+>([
   ['admin', { builtIn: 'admin', name: 'Asha Admin' }],
   ['manager', { builtIn: 'manager', name: 'Nisha Manager' }],
-  ['meera', { builtIn: 'doctor', name: 'Dr Meera Shah' }],
+  ['meera', { builtIn: 'doctor', name: 'Dr Meera Shah', registrationNo: 'SAMPLE-101' }],
 ]);
 
 export type NewUser = Required<Omit<User, 'passwordHash'>>;
@@ -16,12 +24,22 @@ export type NewUser = Required<Omit<User, 'passwordHash'>>;
 /** A User as callers see them. Never holds the password hash. */
 function describe(user: Entity<User>) {
   const { id, username, name = '', email = '', phone = '', roleId = null } = user;
-  return { id, username, name, email, phone, roleId, status: user.status ?? 'active' };
+  const { registrationNo = '', speciality = '', qualification = '', fee = null } = user;
+  const { clinicName = '', clinicAddress = '' } = user;
+  return {
+    ...{ id, username, name, email, phone, roleId, status: user.status ?? 'active' },
+    ...{ registrationNo, speciality, qualification, fee, clinicName, clinicAddress },
+  };
 }
 
-type Refusal = 'username_taken' | 'email_taken' | 'role_unavailable';
+type Refusal = 'username_taken' | 'email_taken' | 'role_unavailable' | 'registration_required';
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+
+const roleOf = (fields: { roleId: string }, roles: Entity<Role>[]) =>
+  roles.find((role) => role.id === fields.roleId);
+
+const isDoctor = (role: Role | undefined) => role?.builtIn === 'doctor';
 
 /** Editing leaves the status as it is. */
 export type UserDetails = Omit<NewUser, 'status'>;
@@ -34,9 +52,32 @@ function refusal(
 ): Refusal | undefined {
   if (others.some((user) => same(user.username, fields.username))) return 'username_taken';
   if (others.some((user) => same(user.email, fields.email))) return 'email_taken';
-  const role = roles.find((r) => r.id === fields.roleId);
+  const role = roleOf(fields, roles);
   if (!role || role.deleted) return 'role_unavailable';
+  if (isDoctor(role) && !fields.registrationNo) return 'registration_required';
   return undefined;
+}
+
+const DOCTOR_FIELDS = new Set<string>([
+  'registrationNo',
+  'speciality',
+  'qualification',
+  'fee',
+  'clinicName',
+  'clinicAddress',
+] satisfies (keyof DoctorDetails)[]);
+
+/**
+ * The fields to store. Doctor details are only taken for the built-in Doctor
+ * Role: otherwise whatever is already stored is left alone.
+ */
+function toSave<Fields extends DoctorDetails & { roleId: string }>(
+  fields: Fields,
+  roles: Entity<Role>[],
+) {
+  if (isDoctor(roleOf(fields, roles))) return fields;
+  const kept = Object.entries(fields).filter(([field]) => !DOCTOR_FIELDS.has(field));
+  return Object.fromEntries(kept) as Omit<Fields, keyof DoctorDetails>;
 }
 
 export const userService = (
@@ -52,7 +93,8 @@ export const userService = (
   async add(fields: NewUser) {
     const passwordHash = await hashPassword(startingPassword);
     const result = await users.add<Refusal>(
-      (all, allRoles) => refusal(fields, all, allRoles) ?? { ...fields, passwordHash },
+      (all, allRoles) =>
+        refusal(fields, all, allRoles) ?? { ...toSave(fields, allRoles), passwordHash },
     );
     return typeof result === 'object' ? describe(result) : result;
   },
@@ -66,7 +108,7 @@ export const userService = (
     const result = await users.change<Refusal | 'own_role'>(id, (user, all, allRoles) => {
       if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
       const others = all.filter((other) => other.id !== id);
-      return refusal(fields, others, allRoles) ?? fields;
+      return refusal(fields, others, allRoles) ?? toSave(fields, allRoles);
     });
     return typeof result === 'object' ? describe(result) : result;
   },
@@ -75,10 +117,10 @@ export const userService = (
   async createFirstUsers() {
     const builtIn = await roles.list();
     const details = new Map<string, SampleDetails>();
-    for (const [username, { builtIn: identity, name }] of FIRST_USERS) {
+    for (const [username, { builtIn: identity, ...sample }] of FIRST_USERS) {
       const role = builtIn.find((r) => r.builtIn === identity && !r.deleted);
       details.set(username, {
-        name,
+        ...sample,
         email: `${username}@example.com`,
         ...(role && { roleId: role.id }),
       });

@@ -7,6 +7,7 @@ const REFUSALS = {
   username_taken: 'That username is already used.',
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',
+  registration_required: 'Enter a registration no.',
 };
 
 /** Answers with the User, or with why there is none. */
