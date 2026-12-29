@@ -30,13 +30,28 @@ const newUser = z.strictObject({
   status: z.enum(['active', 'disabled'], { error: 'Choose active or disabled.' }).default('active'),
 });
 
+/** The status is not edited here, so it is left out. */
+const userDetails = newUser.omit({ status: true });
+const userParams = z.strictObject({ userId: z.string().max(100) });
+
 export interface NewUserInput {
   body: z.infer<typeof newUser>;
+}
+
+export interface EditUserInput {
+  params: z.infer<typeof userParams>;
+  body: z.infer<typeof userDetails>;
 }
 
 export function userRoutes(controller: UserController): Router {
   const router = Router();
   router.get('/', controller.list);
   router.post('/', requireRight('add', 'users'), validate({ body: newUser }), controller.add);
+  router.put(
+    '/:userId',
+    requireRight('edit', 'users'),
+    validate({ params: userParams, body: userDetails }),
+    controller.edit,
+  );
   return router;
 }

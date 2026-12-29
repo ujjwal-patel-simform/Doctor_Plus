@@ -23,6 +23,7 @@ export type Action = (typeof ACTIONS)[number];
 export type BuiltIn = 'admin' | 'doctor' | 'manager';
 
 export interface Session {
+  id: string;
   username: string;
   role: { id: string; builtIn: BuiltIn | null; name: string } | null;
   /** What the User may do, with the fixed rules already applied. */
@@ -49,6 +50,9 @@ export interface User {
 
 /** What Admin fills in to add a User. The server checks it. */
 export type NewUser = Record<'name' | 'username' | 'email' | 'phone' | 'roleId' | 'status', string>;
+
+/** What Admin may change about a User. The status is not edited with these. */
+export type UserDetails = Omit<NewUser, 'status'>;
 
 export interface Health {
   status: 'ok' | 'degraded';
@@ -110,6 +114,11 @@ export class ApiService {
   /** The new User signs in with the Starting password. */
   addUser(user: NewUser): Observable<User> {
     return this.http.post<User>('/api/users', user, shownByCaller());
+  }
+
+  /** Replaces the User's details. */
+  editUser(userId: string, details: UserDetails): Observable<User> {
+    return this.http.put<User>(`/api/users/${userId}`, details, shownByCaller());
   }
 
   signOut(): Observable<void> {

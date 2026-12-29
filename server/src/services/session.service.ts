@@ -29,6 +29,7 @@ export async function sessionService(
   async function describe(user: Entity<User>) {
     const role = user.roleId ? await roles.get(user.roleId) : undefined;
     return {
+      id: user.id,
       username: user.username,
       role: role ? { id: role.id, builtIn: role.builtIn, name: role.name } : null,
       rights: effectiveRights(role),

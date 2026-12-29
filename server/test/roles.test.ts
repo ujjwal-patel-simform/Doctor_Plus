@@ -69,7 +69,8 @@ describe('the session', () => {
   ])('gives %s their Role and its starting rights', async (username, builtIn, name, rights) => {
     const { agent, response } = await signedIn(await appOn(await tempDir()), username);
 
-    const expected = { username, role: { id: expect.any(String), builtIn, name }, rights };
+    const role = { id: expect.any(String), builtIn, name };
+    const expected = { id: expect.any(String), username, role, rights };
     expect(response.body).toEqual(expected);
     expect((await agent.get('/api/session')).body).toEqual(expected);
   });

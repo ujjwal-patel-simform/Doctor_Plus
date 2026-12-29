@@ -3,6 +3,7 @@ import { Session } from '../core/api.service';
 /** A signed-in User as the server describes them, with rights only where given. */
 export function sessionWith(rights: Partial<Session['rights']> = {}): Session {
   return {
+    id: 'u-meera',
     username: 'meera',
     role: null,
     rights: {

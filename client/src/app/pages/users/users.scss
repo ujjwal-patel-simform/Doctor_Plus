@@ -8,7 +8,7 @@ header {
   gap: 12px;
 }
 
-.added:not(:empty) {
+.done:not(:empty) {
   margin-top: 8px;
   color: var(--ok);
   font-weight: 600;
@@ -109,7 +109,7 @@ thead th {
   font-size: 13px;
 }
 
-// Six columns do not fit beside the sidebar on a narrow screen, so each User
+// Seven columns do not fit beside the sidebar on a narrow screen, so each User
 // becomes a block, with every value labelled.
 @media (max-width: 1100px) {
   table,

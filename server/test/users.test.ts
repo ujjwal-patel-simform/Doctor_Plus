@@ -190,6 +190,159 @@ describe('a User added as disabled', () => {
   });
 });
 
+describe('editing a User', () => {
+  async function withNisha(dir?: string) {
+    const context = await setUp(dir);
+    const { body } = await context.add().expect(201);
+    const id = body.id as string;
+    const { status, ...details } = context.nurse;
+    const edit = (changes: Row = {}, userId = id) =>
+      context.admin.put(`/api/users/${userId}`).send({ ...details, ...changes });
+    const idOf = async (username: string) =>
+      (await context.list()).find((user) => user['username'] === username)!['id'] as string;
+    return { ...context, id, status, details, edit, idOf };
+  }
+
+  it('saves every field, trimmed, and answers with the User', async () => {
+    const { edit, list, id, roleId } = await withNisha();
+    const changes = {
+      name: 'Nisha Shah',
+      username: 'nshah',
+      email: 'nshah@example.com',
+      phone: '555-0199',
+      roleId: roleId('Doctor'),
+    };
+
+    const response = await edit({ ...changes, name: ' Nisha Shah ' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ id, ...changes, status: 'active' });
+    expect(await list()).toContainEqual(response.body);
+  });
+
+  it('lets the User sign in with the new username and the same password', async () => {
+    const { edit, app } = await withNisha();
+
+    await edit({ username: 'nshah' }).expect(200);
+
+    const signIn = (username: string) =>
+      request(app).post('/api/session').send({ username, password: PASSWORD });
+    expect((await signIn('nshah')).status).toBe(200);
+    expect((await signIn('nisha')).status).toBe(401);
+  });
+
+  it('leaves a disabled User disabled', async () => {
+    const { add, edit } = await withNisha();
+    const ravi = { name: 'Ravi', username: 'ravi', email: 'ravi@example.com' };
+    const { body } = await add({ ...ravi, status: 'disabled' }).expect(201);
+
+    const response = await edit(ravi, body.id);
+
+    expect(response.body.status).toBe('disabled');
+  });
+
+  it('accepts a User’s own username and email in other capitals', async () => {
+    const { edit } = await withNisha();
+
+    const response = await edit({ username: 'Nisha', email: 'Nisha@Example.com' });
+
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    ['name', '  ', 'Enter a name.'],
+    ['username', 'ni sha', 'A username cannot contain spaces.'],
+    ['email', 'nisha.example.com', 'Enter a valid email address.'],
+    ['phone', '5'.repeat(31), 'Use 30 characters or fewer.'],
+    ['roleId', '', 'Choose a Role.'],
+  ])('refuses the %s %j', async (field, value, message) => {
+    const { edit, list } = await withNisha();
+    const before = await list();
+
+    const response = await edit({ [field]: value });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toContainEqual({ field: `body.${field}`, message });
+    expect(await list()).toEqual(before);
+  });
+
+  it.each([
+    [{ username: 'MEERA' }, 'username_taken'],
+    [{ email: 'Meera@Example.com' }, 'email_taken'],
+    [{ roleId: 'made-up' }, 'role_unavailable'],
+  ])('refuses %j, saving nothing', async (changes, code) => {
+    const { edit, list } = await withNisha();
+    const before = await list();
+
+    const response = await edit({ name: 'Changed', ...changes });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe(code);
+    expect(await list()).toEqual(before);
+  });
+
+  it('answers 404 for a User that does not exist', async () => {
+    const { edit } = await withNisha();
+
+    const response = await edit({}, 'made-up');
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toEqual({ code: 'not_found', message: 'That User was not found.' });
+  });
+
+  it('applies a Role change on the User’s next action', async () => {
+    const { edit, app, roleId } = await withNisha();
+    const nisha = await signedIn(app, 'nisha');
+    await nisha.get('/api/users').expect(403);
+
+    await edit({ roleId: roleId('Admin') }).expect(200);
+
+    await nisha.get('/api/users').expect(200);
+    expect((await nisha.get('/api/session')).body.role.name).toBe('Admin');
+  });
+
+  it('stops Admin changing their own Role', async () => {
+    const { edit, idOf, list, roleId } = await withNisha();
+    const admin = { name: 'Asha', username: 'admin', email: 'admin@example.com' };
+    const before = await list();
+
+    const response = await edit({ ...admin, roleId: roleId('Manager') }, await idOf('admin'));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'own_role',
+      message: 'You cannot change your own Role.',
+    });
+    expect(await list()).toEqual(before);
+  });
+
+  it('lets Admin edit their own other details, and stay signed in', async () => {
+    const { edit, idOf, admin, roleId } = await withNisha();
+    const changes = {
+      name: 'Asha Rao',
+      username: 'asha',
+      email: 'asha@example.com',
+      roleId: roleId('Admin'),
+    };
+
+    await edit(changes, await idOf('admin')).expect(200);
+
+    expect((await admin.get('/api/session')).body.username).toBe('asha');
+    const again = await edit({ ...changes, roleId: roleId('Manager') }, await idOf('asha'));
+    expect(again.body.error.code).toBe('own_role');
+  });
+
+  it('lets Admin change another Admin’s Role', async () => {
+    const { edit, roleId } = await withNisha();
+    await edit({ roleId: roleId('Admin') }).expect(200);
+
+    const response = await edit({ roleId: roleId('Manager') });
+
+    expect(response.status).toBe(200);
+    expect(response.body.roleId).toBe(roleId('Manager'));
+  });
+});
+
 describe('who may use Users', () => {
   it.each(['manager', 'meera'])('refuses %s', async (username) => {
     const { app, list, nurse } = await setUp();
@@ -198,6 +351,7 @@ describe('who may use Users', () => {
     for (const response of [
       await agent.get('/api/users'),
       await agent.post('/api/users').send(nurse),
+      await agent.put('/api/users/made-up').send(nurse),
     ]) {
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe('forbidden');
@@ -210,5 +364,6 @@ describe('who may use Users', () => {
 
     await request(app).get('/api/users').expect(401);
     await request(app).post('/api/users').send(nurse).expect(401);
+    await request(app).put('/api/users/made-up').send(nurse).expect(401);
   });
 });

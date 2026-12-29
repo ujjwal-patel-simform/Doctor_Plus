@@ -25,7 +25,10 @@ const USERS = [
 
 describe('Users page', () => {
   /** Opens the url, answering every session request with these rights. */
-  async function open(url: string, userRights: Action[] = ['view', 'add', 'edit', 'delete']) {
+  async function open(
+    url: string,
+    userRights: Action[] = ['view', 'add', 'edit', 'delete'],
+  ) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
@@ -44,7 +47,8 @@ describe('Users page', () => {
     const shows = (assertion: () => void) =>
       vi.waitFor(() => {
         for (const request of server.match('/api/session')) {
-          request.flush(sessionWith({ users: userRights }));
+          // Signed in as Asha Admin, whose id in USERS is `admin`.
+          request.flush({ ...sessionWith({ users: userRights }), id: 'admin' });
         }
         for (const request of server.match({ method: 'GET', url: '/api/users' })) {
           request.flush({ users: USERS });
@@ -59,8 +63,11 @@ describe('Users page', () => {
         assertion();
       });
 
+    /** Each User's details, without the column of buttons. */
     const rows = () =>
-      all('tbody tr').map((row) => [...row.children].map((cell) => cell.textContent!.trim()));
+      all('tbody tr').map((row) =>
+        [...row.children].slice(0, 6).map((cell) => cell.textContent!.trim()),
+      );
     const links = () => all('app-sidebar a').map((link) => link.textContent!.trim());
     const button = (name: string) =>
       all<HTMLButtonElement>('button').find((b) => b.textContent!.trim() === name);
@@ -79,11 +86,22 @@ describe('Users page', () => {
     };
     const save = () => element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     const posts = () => server.match((request) => request.method === 'POST');
-    /** The one new User the page has sent. */
-    const sent = async () => {
+    const puts = () => server.match((request) => request.method === 'PUT');
+    /** The one request of this kind that the page has sent. */
+    const only = async (requests: typeof posts) => {
       let found: ReturnType<typeof posts> = [];
-      await vi.waitFor(() => expect((found = posts())).toHaveLength(1));
+      await vi.waitFor(() => expect((found = requests())).toHaveLength(1));
       return found[0]!;
+    };
+    const sent = () => only(posts);
+    const edited = () => only(puts);
+    const editButton = (name: string) =>
+      element.querySelector<HTMLButtonElement>(`button[aria-label="Edit ${name}"]`)!;
+    /** Opens a User's form once the page is there. */
+    const openEdit = async (name: string) => {
+      await shows(() => expect(editButton(name)).not.toBeNull());
+      editButton(name).click();
+      await shows(() => expect(element.querySelector('form')).not.toBeNull());
     };
     /** The alert the field points to. */
     const errorOf = (label: string) => {
@@ -96,6 +114,7 @@ describe('Users page', () => {
     return {
       ...{ router, element, all, shows, rows, links, button, field, fill },
       ...{ openForm, save, posts, sent, errorOf },
+      ...{ edited, editButton, openEdit },
     };
   }
 
@@ -141,7 +160,7 @@ describe('Users page', () => {
     );
     expect(document.title).toBe('Users - Doctor+');
     expect(app.all('thead th').map((cell) => cell.textContent!.trim())).toEqual(
-      'Name Username Email Phone Role Status'.split(' '),
+      'Name Username Email Phone Role Status Actions'.split(' '),
     );
   });
 
@@ -280,5 +299,119 @@ describe('Users page', () => {
     await app.openForm();
     expect(app.field('Name').value).toBe('');
     app.element.remove();
+  });
+
+  const heading = (app: { element: HTMLElement }) =>
+    app.element.querySelector('form h2')?.textContent?.trim();
+  const NISHA = {
+    name: 'Nisha Rao',
+    username: 'nisha',
+    email: 'nisha@example.com',
+    phone: '555-0140',
+    roleId: 'r3',
+  };
+
+  it('opens a User’s details to edit, without the status', async () => {
+    const app = await open('/users');
+    document.body.append(app.element);
+
+    await app.openEdit('Nisha Rao');
+
+    expect(heading(app)).toBe('Edit Nisha Rao');
+    expect(
+      ['Name', 'Username', 'Email', 'Phone', 'Role'].map((label) => app.field(label).value),
+    ).toEqual(Object.values(NISHA));
+    expect(app.field('Status')).toBeUndefined();
+    expect(app.field('Role').disabled).toBe(false);
+    expect(document.activeElement).toBe(app.field('Name'));
+    app.element.remove();
+  });
+
+  it('saves the changes, shows them in the list and returns the focus', async () => {
+    const app = await open('/users');
+    document.body.append(app.element);
+    await app.openEdit('Nisha Rao');
+    app.fill({ Name: 'Nisha Shah', Username: 'nshah', Role: 'r1' });
+
+    app.save();
+
+    const request = await app.edited();
+    const body = { ...NISHA, name: 'Nisha Shah', username: 'nshah', roleId: 'r1' };
+    expect(request.request.url).toBe('/api/users/nisha');
+    expect(request.request.body).toEqual(body);
+    request.flush({ id: 'nisha', status: 'disabled', ...body });
+    await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
+    expect(app.rows()).toHaveLength(2);
+    expect(app.rows()[1]).toEqual([
+      ...['Nisha Shah', 'nshah', 'nisha@example.com', '555-0140'],
+      ...['Admin', 'Disabled'],
+    ]);
+    expect(app.element.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'Nisha Shah was saved.',
+    );
+    expect(document.activeElement).toBe(app.editButton('Nisha Shah'));
+    app.element.remove();
+  });
+
+  it('fills the form afresh when another User is opened', async () => {
+    const app = await open('/users');
+    await app.openEdit('Nisha Rao');
+    app.fill({ Name: 'Typed' });
+
+    app.editButton('Asha Admin').click();
+
+    await app.shows(() => expect(app.field('Name').value).toBe('Asha Admin'));
+    expect(app.field('Phone').value).toBe('');
+    expect(heading(app)).toBe('Edit Asha Admin');
+  });
+
+  it('cannot open the form for a new User while a change is being saved', async () => {
+    const app = await open('/users');
+    await app.openEdit('Nisha Rao');
+
+    app.save();
+    await app.edited();
+
+    await app.shows(() => expect(app.button('Add user')!.disabled).toBe(true));
+  });
+
+  it('shows a refused change beside its field', async () => {
+    const app = await open('/users');
+    await app.openEdit('Nisha Rao');
+    app.save();
+
+    refused(await app.edited(), 'email_taken', 'That email is already used.');
+
+    await app.shows(() => expect(app.errorOf('Email')).toBe('That email is already used.'));
+    expect(heading(app)).toBe('Edit Nisha Rao');
+  });
+
+  it('does not let Admin change their own Role, but saves their other details', async () => {
+    const app = await open('/users');
+    await app.openEdit('Asha Admin');
+
+    const role = app.field('Role');
+    expect(role.disabled).toBe(true);
+    const hint = app.element.querySelector(`#${role.getAttribute('aria-describedby')}`);
+    expect(hint?.textContent?.trim()).toBe('You cannot change your own Role.');
+
+    app.fill({ Name: 'Asha Rao', Username: 'asha' });
+    app.save();
+
+    const request = await app.edited();
+    const body = {
+      name: 'Asha Rao',
+      username: 'asha',
+      email: 'admin@example.com',
+      phone: '',
+      roleId: 'r1',
+    };
+    expect(request.request.body).toEqual(body);
+    request.flush({ id: 'admin', status: 'active', ...body });
+    await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
+
+    // Still their own, under a new username.
+    app.editButton('Asha Rao').click();
+    await app.shows(() => expect(app.field('Role')?.disabled).toBe(true));
   });
 });

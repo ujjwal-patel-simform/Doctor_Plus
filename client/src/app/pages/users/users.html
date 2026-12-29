@@ -1,21 +1,23 @@
 <header>
   <h1>Users</h1>
   @if (!adding()) {
-  <button #opener type="button" class="btn" (click)="open()">Add user</button>
+  <button #opener type="button" class="btn" [disabled]="saving()" (click)="add()">
+    Add user
+  </button>
   }
 </header>
-<p class="added" role="status">
-  @if (added(); as name) { {{ name }} was added. }
-</p>
-@if (adding()) {
+<p class="done" role="status">{{ done() }}</p>
+@for (target of forms(); track target) {
+@let user = target === 'new' ? null : target;
 <!-- The server checks every field, so that each message is beside its field. -->
-<form #form novalidate aria-labelledby="add-user" (submit)="save($event)">
-  <h2 id="add-user">Add a user</h2>
+<form #form novalidate aria-labelledby="user-form" (submit)="save($event)">
+  <h2 id="user-form">{{ user ? 'Edit ' + user.name : 'Add a user' }}</h2>
   <div>
     <label for="user-name">Name</label>
     <input
       id="user-name"
       name="name"
+      [value]="user?.name ?? ''"
       maxlength="100"
       autocomplete="off"
       [attr.aria-invalid]="errors().name ? 'true' : null"
@@ -30,6 +32,7 @@
     <input
       id="user-username"
       name="username"
+      [value]="user?.username ?? ''"
       maxlength="50"
       autocomplete="off"
       autocapitalize="none"
@@ -46,6 +49,7 @@
     <input
       id="user-email"
       name="email"
+      [value]="user?.email ?? ''"
       type="email"
       maxlength="254"
       autocomplete="off"
@@ -61,6 +65,7 @@
     <input
       id="user-phone"
       name="phone"
+      [value]="user?.phone ?? ''"
       type="tel"
       maxlength="30"
       autocomplete="off"
@@ -73,21 +78,28 @@
   </div>
   <div>
     <label for="user-role">Role</label>
+    @let ownRole = !!user && own(user);
     <select
       id="user-role"
       name="roleId"
+      [disabled]="ownRole"
       [attr.aria-invalid]="errors().roleId ? 'true' : null"
-      [attr.aria-describedby]="errors().roleId ? 'user-role-error' : null"
+      [attr.aria-describedby]="
+        errors().roleId ? 'user-role-error' : ownRole ? 'user-role-hint' : null
+      "
     >
       <option value="">Choose a Role</option>
       @for (role of choices(); track role.id) {
-      <option [value]="role.id">{{ role.name }}</option>
+      <option [value]="role.id" [selected]="role.id === user?.roleId">{{ role.name }}</option>
       }
     </select>
     @if (errors().roleId; as message) {
     <p id="user-role-error" class="error" role="alert">{{ message }}</p>
+    } @else if (ownRole) {
+    <p id="user-role-hint" class="muted">You cannot change your own Role.</p>
     }
   </div>
+  @if (!user) {
   <div>
     <label for="user-status">Status</label>
     <select id="user-status" name="status">
@@ -95,6 +107,7 @@
       <option value="disabled">Disabled</option>
     </select>
   </div>
+  }
   @if (errors().form; as message) {
   <p class="error whole" role="alert">{{ message }}</p>
   }
@@ -114,6 +127,7 @@
       <th scope="col">Phone</th>
       <th scope="col">Role</th>
       <th scope="col">Status</th>
+      <th scope="col">Actions</th>
     </tr>
   </thead>
   <tbody>
@@ -125,6 +139,18 @@
       <td data-label="Phone">{{ user.phone }}</td>
       <td data-label="Role">{{ roleName(user) }}</td>
       <td data-label="Status">{{ user.status === 'disabled' ? 'Disabled' : 'Active' }}</td>
+      <td>
+        <button
+          #editButton
+          type="button"
+          class="btn"
+          [attr.aria-label]="'Edit ' + user.name"
+          [disabled]="saving()"
+          (click)="edit(user, editButton)"
+        >
+          Edit
+        </button>
+      </td>
     </tr>
     }
   </tbody>

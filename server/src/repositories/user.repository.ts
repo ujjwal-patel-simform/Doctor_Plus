@@ -42,6 +42,27 @@ export const userRepository = (
       const result = create(await repository.list(), await tx.repository<Role>('roles').list());
       return typeof result === 'string' ? result : repository.add(result);
     }),
+  /**
+   * Reads and changes a User in one step with reading the others and the Roles.
+   * `change` returns the fields to save, or a refusal, which is passed back and
+   * saves nothing. Undefined when there is no such User.
+   */
+  change: <Refusal extends string>(
+    id: string,
+    change: (
+      user: Entity<User>,
+      users: Entity<User>[],
+      roles: Entity<Role>[],
+    ) => Partial<User> | Refusal,
+  ) =>
+    store.transaction(async (tx) => {
+      const repository = tx.repository<User>('users');
+      const all = await repository.list();
+      const user = all.find((u) => u.id === id);
+      if (!user) return undefined;
+      const result = change(user, all, await tx.repository<Role>('roles').list());
+      return typeof result === 'string' ? result : repository.update(id, result);
+    }),
   /** Gives each named User those of their details that they are stored without. */
   addMissingDetails: (details: Map<string, SampleDetails>) =>
     store.transaction(async (tx) => {

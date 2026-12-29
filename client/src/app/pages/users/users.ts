@@ -9,7 +9,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { ApiService, NewUser, Role, User } from '../../core/api.service';
+import { ApiService, NewUser, Role, User, UserDetails } from '../../core/api.service';
+import { CurrentSession } from '../../core/current-session.service';
 import { codeOf, detailsOf, messageFor } from '../../core/error.interceptor';
 
 type Field = keyof NewUser;
@@ -19,6 +20,7 @@ const REFUSED_FIELDS = new Map<unknown, Field>([
   ['username_taken', 'username'],
   ['email_taken', 'email'],
   ['role_unavailable', 'roleId'],
+  ['own_role', 'roleId'],
 ]);
 
 /** What is wrong with each field, and with the form as a whole. */
@@ -43,6 +45,7 @@ function errorsIn(error: HttpErrorResponse): Errors {
 export class Users {
   private readonly api = inject(ApiService);
   private readonly injector = inject(Injector);
+  private readonly current = inject(CurrentSession);
   private readonly form = viewChild<ElementRef<HTMLFormElement>>('form');
   private readonly opener = viewChild<ElementRef<HTMLButtonElement>>('opener');
 
@@ -53,11 +56,20 @@ export class Users {
   private readonly roleNames = computed(
     () => new Map(this.roles().map((role) => [role.id, role.name])),
   );
-  protected readonly adding = signal(false);
+  /** What the form is for: a new User, or the one being edited. */
+  private readonly target = signal<User | 'new' | null>(null);
+  /** The open form. A list, so that each target gets a form of its own. */
+  protected readonly forms = computed(() => {
+    const target = this.target();
+    return target ? [target] : [];
+  });
+  protected readonly adding = computed(() => this.target() === 'new');
   protected readonly saving = signal(false);
   protected readonly errors = signal<Errors>({});
-  /** The name of the User just added. */
-  protected readonly added = signal<string | null>(null);
+  /** What was just done. */
+  protected readonly done = signal<string | null>(null);
+  /** The Edit button that opened the form, to give the focus back to. */
+  private editButton: HTMLElement | null = null;
 
   constructor() {
     // A failure is shown by the pop-up notice.
@@ -73,29 +85,51 @@ export class Users {
     return this.roleNames().get(user.roleId ?? '') ?? '';
   }
 
-  protected open(): void {
+  /** Whether these are the details of whoever is signed in. */
+  protected own(user: User): boolean {
+    return user.id === this.current.session()?.id;
+  }
+
+  protected add(): void {
+    this.show('new');
+  }
+
+  protected edit(user: User, button: HTMLElement): void {
+    this.editButton = button;
+    this.show(user);
+  }
+
+  private show(target: User | 'new'): void {
     this.errors.set({});
-    this.added.set(null);
-    this.adding.set(true);
+    this.done.set(null);
+    this.target.set(target);
     this.afterRender(() => this.form()?.nativeElement.querySelector('input')?.focus());
   }
 
   protected close(): void {
-    this.adding.set(false);
-    this.afterRender(() => this.opener()?.nativeElement.focus());
+    const wasNew = this.adding();
+    this.target.set(null);
+    this.afterRender(() =>
+      (wasNew ? this.opener()?.nativeElement : this.editButton)?.focus(),
+    );
   }
 
   protected save(event: Event): void {
     event.preventDefault();
-    if (this.saving()) return;
+    const target = this.target();
+    if (this.saving() || !target) return;
     this.saving.set(true);
     this.errors.set({});
-    const fields = new FormData(event.target as HTMLFormElement);
-    this.api.addUser(Object.fromEntries(fields) as NewUser).subscribe({
+    const fields = Object.fromEntries(new FormData(event.target as HTMLFormElement));
+    const request =
+      target === 'new'
+        ? this.api.addUser(fields as NewUser)
+        : // A Role that cannot be changed is not in the form's data.
+          this.api.editUser(target.id, { roleId: target.roleId, ...fields } as UserDetails);
+    request.subscribe({
       next: (user) => {
         this.saving.set(false);
-        this.users.update((users) => [...users, user]);
-        this.added.set(user.name);
+        this.applySaved(target, user);
         this.close();
       },
       error: (error: HttpErrorResponse) => {
@@ -106,6 +140,17 @@ export class Users {
         );
       },
     });
+  }
+
+  /** Puts the saved User in the list, and says so. */
+  private applySaved(target: User | 'new', saved: User): void {
+    if (target === 'new') {
+      this.users.update((users) => [...users, saved]);
+      this.done.set(`${saved.name} was added.`);
+      return;
+    }
+    this.users.update((users) => users.map((user) => (user.id === saved.id ? saved : user)));
+    this.done.set(`${saved.name} was saved.`);
   }
 
   private afterRender(act: () => void): void {

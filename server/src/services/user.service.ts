@@ -1,5 +1,5 @@
 import type { Entity } from '../repositories/repository.js';
-import type { RoleRepository } from '../repositories/role.repository.js';
+import type { Role, RoleRepository } from '../repositories/role.repository.js';
 import type { SampleDetails, User, UserRepository } from '../repositories/user.repository.js';
 import { hashPassword } from './password.js';
 import type { BuiltIn } from './rights.js';
@@ -19,7 +19,25 @@ function describe(user: Entity<User>) {
   return { id, username, name, email, phone, roleId, status: user.status ?? 'active' };
 }
 
+type Refusal = 'username_taken' | 'email_taken' | 'role_unavailable';
+
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+
+/** Editing leaves the status as it is. */
+export type UserDetails = Omit<NewUser, 'status'>;
+
+/** Why these details cannot be saved beside the other Users, if they cannot. */
+function refusal(
+  fields: UserDetails,
+  others: Entity<User>[],
+  roles: Entity<Role>[],
+): Refusal | undefined {
+  if (others.some((user) => same(user.username, fields.username))) return 'username_taken';
+  if (others.some((user) => same(user.email, fields.email))) return 'email_taken';
+  const role = roles.find((r) => r.id === fields.roleId);
+  if (!role || role.deleted) return 'role_unavailable';
+  return undefined;
+}
 
 export const userService = (
   users: UserRepository,
@@ -33,15 +51,23 @@ export const userService = (
   /** Adds a User with the Starting password. The text must already be trimmed. */
   async add(fields: NewUser) {
     const passwordHash = await hashPassword(startingPassword);
-    const result = await users.add<'username_taken' | 'email_taken' | 'role_unavailable'>(
-      (all, allRoles) => {
-        if (all.some((user) => same(user.username, fields.username))) return 'username_taken';
-        if (all.some((user) => same(user.email, fields.email))) return 'email_taken';
-        const role = allRoles.find((r) => r.id === fields.roleId);
-        if (!role || role.deleted) return 'role_unavailable';
-        return { ...fields, passwordHash };
-      },
+    const result = await users.add<Refusal>(
+      (all, allRoles) => refusal(fields, all, allRoles) ?? { ...fields, passwordHash },
     );
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /**
+   * Replaces a User's details. The text must already be trimmed. `editorId` is
+   * the id of whoever is editing, who cannot change their own Role.
+   * Undefined when there is no such User.
+   */
+  async edit(id: string, fields: UserDetails, editorId: string) {
+    const result = await users.change<Refusal | 'own_role'>(id, (user, all, allRoles) => {
+      if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
+      const others = all.filter((other) => other.id !== id);
+      return refusal(fields, others, allRoles) ?? fields;
+    });
     return typeof result === 'object' ? describe(result) : result;
   },
 

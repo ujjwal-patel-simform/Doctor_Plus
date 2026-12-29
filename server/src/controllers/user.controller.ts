@@ -1,12 +1,24 @@
-import type { RequestHandler } from 'express';
-import type { NewUserInput } from '../routes/user.routes.js';
+import type { RequestHandler, Response } from 'express';
+import type { EditUserInput, NewUserInput } from '../routes/user.routes.js';
 import type { UserService } from '../services/user.service.js';
 
 const REFUSALS = {
+  own_role: 'You cannot change your own Role.',
   username_taken: 'That username is already used.',
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',
 };
+
+/** Answers with the User, or with why there is none. */
+function send(res: Response, user: object | keyof typeof REFUSALS | undefined, status = 200) {
+  if (!user) {
+    res.status(404).json({ error: { code: 'not_found', message: 'That User was not found.' } });
+  } else if (typeof user === 'string') {
+    res.status(409).json({ error: { code: user, message: REFUSALS[user] } });
+  } else {
+    res.status(status).json(user);
+  }
+}
 
 export const userController = (service: UserService) => {
   const list: RequestHandler = async (_req, res) => {
@@ -15,15 +27,16 @@ export const userController = (service: UserService) => {
 
   const add: RequestHandler = async (_req, res) => {
     const { body } = res.locals['input'] as NewUserInput;
-    const user = await service.add(body);
-    if (typeof user === 'string') {
-      res.status(409).json({ error: { code: user, message: REFUSALS[user] } });
-      return;
-    }
-    res.status(201).json(user);
+    send(res, await service.add(body), 201);
   };
 
-  return { list, add };
+  const edit: RequestHandler = async (_req, res) => {
+    const { params, body } = res.locals['input'] as EditUserInput;
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.edit(params.userId, body, editor.id));
+  };
+
+  return { list, add, edit };
 };
 
 export type UserController = ReturnType<typeof userController>;
