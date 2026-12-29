@@ -1,0 +1,35 @@
+<!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -- a dialog takes the focus -->
+<dialog
+  #dialog
+  aria-labelledby="disease-confirm"
+  aria-describedby="disease-question"
+  (keydown.escape)="$event.preventDefault(); close()"
+  (cancel)="$event.preventDefault(); close()"
+>
+  <header>
+    <h2 id="disease-confirm">{{ action() === 'delete' ? 'Delete disease' : 'Restore disease' }}</h2>
+    <button type="button" class="btn" aria-label="Close" [disabled]="saving()" (click)="close()">
+      ✕
+    </button>
+  </header>
+  <form (submit)="confirm($event)">
+    <div class="fields">
+      <p id="disease-question">
+        @if (action() === 'delete') { Delete {{ disease().name }}? Its record is kept, and it can be
+        restored. } @else { Restore {{ disease().name }}? It returns to the list with the category
+        and status it had. }
+      </p>
+      @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn save" [disabled]="saving()">
+        {{ action() === 'delete' ? 'Delete disease' : 'Restore disease' }}
+      </button>
+      <button #cancel type="button" class="btn" [disabled]="saving()" (click)="close()">
+        Cancel
+      </button>
+    </div>
+  </form>
+</dialog>

@@ -297,3 +297,130 @@ describe('Editing a Disease', () => {
     expect((await manager.put(url).send(EDITED)).status).toBe(403);
   });
 });
+
+describe('Deleting and restoring a Disease', () => {
+  const COPD = { name: 'COPD', category: 'Chest', status: 'inactive' };
+  const NOT_FOUND = { error: { code: 'not_found', message: 'That Disease was not found.' } };
+
+  /** A Doctor with one Disease, COPD, which is Inactive. */
+  async function withCopd(dir?: string) {
+    const folder = dir ?? (await tempDir());
+    const app = await appOn(folder);
+    const agent = await signedIn(app);
+    const { body } = await agent.post(URL).send(COPD);
+    return { dir: folder, app, agent, id: body.id as string, url: `${URL}/${body.id}` };
+  }
+
+  const stored = async (dir: string) =>
+    JSON.parse(await readFile(join(dir, 'diseases.json'), 'utf8'))[0];
+
+  it('keeps the record, marked deleted', async () => {
+    const { dir, agent, id, url } = await withCopd();
+
+    const response = await agent.delete(url);
+
+    const gone = { id, ...COPD, deleted: true };
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(gone);
+    expect((await agent.get(URL)).body).toEqual({ diseases: [gone] });
+    expect(await stored(dir)).toMatchObject(gone);
+  });
+
+  it('is undone by restoring, with the category and status it had', async () => {
+    const { agent, id, url } = await withCopd();
+    await agent.delete(url);
+
+    const response = await agent.post(`${url}/restore`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ id, ...COPD, deleted: false });
+    expect((await agent.get(URL)).body).toEqual({ diseases: [response.body] });
+  });
+
+  it('leaves its name taken', async () => {
+    const { agent, url } = await withCopd();
+    await agent.delete(url);
+
+    const response = await agent.post(URL).send({ name: ' copd ', category: 'Chest' });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('disease_exists');
+  });
+
+  it.each([
+    ['delete', (url: string) => ['delete', url] as const],
+    ['restore', (url: string) => ['post', `${url}/restore`] as const],
+  ])('records who did the %s, and when', async (action, call) => {
+    const { dir, agent, url } = await withCopd();
+    const { id } = (await agent.get('/api/session')).body;
+    if (action === 'restore') await agent.delete(url);
+    const before = new Date().toISOString();
+    const [method, path] = call(url);
+
+    await agent[method](path);
+
+    const disease = await stored(dir);
+    expect(disease.lastUpdatedById).toBe(id);
+    expect(disease.lastUpdatedAt >= before).toBe(true);
+  });
+
+  it('cannot be done to a Disease already deleted', async () => {
+    const { agent, url } = await withCopd();
+    await agent.delete(url);
+
+    const response = await agent.delete(url);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual(NOT_FOUND);
+  });
+
+  it('cannot restore a Disease that is not deleted', async () => {
+    const { dir, agent, url } = await withCopd();
+
+    const response = await agent.post(`${url}/restore`);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: { code: 'not_deleted', message: 'That Disease has already been restored.' },
+    });
+    expect(await stored(dir)).not.toHaveProperty('lastUpdatedAt');
+  });
+
+  it('cannot be done to a Disease that is not there', async () => {
+    const { agent } = await withCopd();
+
+    for (const response of [
+      await agent.delete(`${URL}/nothing`),
+      await agent.post(`${URL}/nothing/restore`),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual(NOT_FOUND);
+    }
+  });
+
+  it('needs a session', async () => {
+    const { app, url } = await withCopd();
+
+    expect((await request(app).delete(url)).status).toBe(401);
+    expect((await request(app).post(`${url}/restore`)).status).toBe(401);
+  });
+
+  it('needs the Delete right, which is enough for both', async () => {
+    const { app, url } = await withCopd();
+    const admin = await signedIn(app, 'admin');
+    const { roles } = (await admin.get('/api/roles')).body as {
+      roles: { id: string; builtIn: string }[];
+    };
+    const { id } = roles.find((role) => role.builtIn === 'manager')!;
+    const tick = (actions: string[]) =>
+      admin.put(`/api/roles/${id}/rights/disease-master`).send({ actions });
+    await tick(['view', 'add', 'edit']);
+    const manager = await signedIn(app, 'manager');
+
+    expect((await manager.delete(url)).status).toBe(403);
+    expect((await manager.post(`${url}/restore`)).status).toBe(403);
+    await tick(['view', 'delete']);
+    expect((await manager.delete(url)).status).toBe(200);
+    expect((await manager.post(`${url}/restore`)).status).toBe(200);
+  });
+});

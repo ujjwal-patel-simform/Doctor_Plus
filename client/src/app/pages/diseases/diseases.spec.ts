@@ -406,4 +406,153 @@ describe('Disease master page', () => {
     await app.shows(() => expect(app.rows()).toHaveLength(3));
     expect(app.editButton('Gout')).toBeNull();
   });
+
+  const DELETER: Action[] = ['view', 'delete'];
+  const GOUT = { ...disease('Gout', 'Rheumatology', 'inactive'), deleted: true };
+  const deleting = () => open('/disease-master', DELETER, [...DISEASES, GOUT]);
+  type Page = Awaited<ReturnType<typeof open>>;
+
+  /** Presses Delete or Restore on a Disease, and waits for the popup. */
+  const ask = async (app: Page, label: string) => {
+    const opener = () =>
+      app.element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    await app.shows(() => expect(opener()).not.toBeNull());
+    opener()!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog')).not.toBeNull());
+    return opener;
+  };
+  const deletedNames = (app: Page) =>
+    app.all('.deleted li span:first-child').map((name) => name.textContent!.trim());
+
+  it('lists deleted Diseases separately', async () => {
+    const app = await deleting();
+
+    await app.shows(() => expect(deletedNames(app)).toEqual(['Gout']));
+    expect(app.text('.deleted h2')).toBe('Deleted Diseases');
+    expect(app.rows()).toHaveLength(3);
+  });
+
+  it('offers Delete and Restore only with the Delete right', async () => {
+    const app = await open('/disease-master', ['view', 'add', 'edit'], [...DISEASES, GOUT]);
+
+    await app.shows(() => expect(deletedNames(app)).toEqual(['Gout']));
+    expect(app.button('Delete')).toBeUndefined();
+    expect(app.button('Restore')).toBeUndefined();
+  });
+
+  it.each([
+    ['Delete asthma', 'Delete disease', 'Delete asthma? Its record is kept'],
+    ['Restore Gout', 'Restore disease', 'Restore Gout? It returns to the list'],
+  ])('asks before %s, and cancelling changes nothing', async (label, heading, question) => {
+    const app = await deleting();
+
+    const opener = await ask(app, label);
+
+    expect(app.text('dialog h2')).toBe(heading);
+    expect(app.text('dialog p')).toContain(question);
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Cancel')));
+    app.button('Cancel')!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() => expect(document.activeElement).toBe(opener()));
+    expect(app.rows()).toHaveLength(3);
+    expect(deletedNames(app)).toEqual(['Gout']);
+  });
+
+  it('deletes a Disease once confirmed, says so, and focuses the search', async () => {
+    const app = await deleting();
+    await ask(app, 'Delete asthma');
+
+    app.button('Delete disease')!.click();
+    const request = await app.sent('DELETE');
+
+    expect(request.request.url).toBe('/api/diseases/asthma');
+    request.flush({ ...disease('asthma', 'Respiratory'), deleted: true });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.rows().map((row) => row[0])).toEqual(['Bronchitis', 'Migraine']);
+      expect(deletedNames(app)).toEqual(['asthma', 'Gout']);
+      expect(app.text('[role="status"].done')).toBe('asthma was deleted.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
+
+  it('restores a Disease once confirmed, says so, and focuses its row', async () => {
+    const app = await deleting();
+    await ask(app, 'Restore Gout');
+
+    app.button('Restore disease')!.click();
+    const request = await app.sent();
+
+    expect(request.request.url).toBe('/api/diseases/Gout/restore');
+    request.flush({ ...GOUT, deleted: false });
+    await app.shows(() => {
+      expect(app.rows().find((row) => row[0] === 'Gout')!.slice(0, 3)).toEqual([
+        'Gout',
+        'Rheumatology',
+        'Inactive',
+      ]);
+      expect(app.element.querySelector('.deleted')).toBeNull();
+      expect(app.text('[role="status"].done')).toBe('Gout was restored.');
+    });
+    await app.shows(() =>
+      expect(document.activeElement!.getAttribute('aria-label')).toBe('Delete Gout'),
+    );
+  });
+
+  it('keeps the list and Deleted Diseases when the last Disease is deleted', async () => {
+    const app = await open('/disease-master', DELETER, [disease('asthma', 'Respiratory')]);
+    await ask(app, 'Delete asthma');
+
+    app.button('Delete disease')!.click();
+    (await app.sent('DELETE')).flush({ ...disease('asthma', 'Respiratory'), deleted: true });
+
+    await app.shows(() => expect(deletedNames(app)).toEqual(['asthma']));
+    expect(app.element.textContent).toContain('No diseases yet.');
+    expect(app.element.textContent).not.toContain('No disease matches your search.');
+  });
+
+  it('reads the list again when the Disease was already deleted', async () => {
+    const app = await deleting();
+    await ask(app, 'Delete asthma');
+    app.nowLists([disease('Migraine', 'Neurology')]);
+
+    app.button('Delete disease')!.click();
+    const error = { code: 'not_found', message: 'That Disease was not found.' };
+    (await app.sent('DELETE')).flush({ error }, { status: 404, statusText: 'Not Found' });
+
+    await app.shows(() => expect(app.rows().map((row) => row[0])).toEqual(['Migraine']));
+    expect(app.text('dialog [role="alert"]')).toBe(error.message);
+    app.button('Cancel')!.click();
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
+
+  it('reads the list again when the Disease was already restored', async () => {
+    const app = await deleting();
+    await ask(app, 'Restore Gout');
+    app.nowLists([...DISEASES, { ...GOUT, deleted: false }]);
+
+    app.button('Restore disease')!.click();
+    const error = { code: 'not_deleted', message: 'That Disease has already been restored.' };
+    (await app.sent()).flush({ error }, { status: 409, statusText: 'Conflict' });
+
+    await app.shows(() => expect(app.rows()).toHaveLength(4));
+    expect(app.element.querySelector('.deleted')).toBeNull();
+    expect(app.text('dialog [role="alert"]')).toBe(error.message);
+  });
+
+  it('says in the popup about a failure, and can be confirmed again', async () => {
+    const app = await deleting();
+    await ask(app, 'Delete asthma');
+
+    app.button('Delete disease')!.click();
+    (await app.sent('DELETE')).error(new ProgressEvent('error'));
+
+    await app.shows(() =>
+      expect(app.text('dialog [role="alert"]')).toBe(
+        'Cannot reach the server. Check your connection.',
+      ),
+    );
+    app.button('Delete disease')!.click();
+    await app.sent('DELETE');
+  });
 });

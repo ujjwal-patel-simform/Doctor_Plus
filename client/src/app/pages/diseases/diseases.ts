@@ -6,15 +6,21 @@ import {
   computed,
   inject,
   signal,
-  viewChild,
 } from '@angular/core';
-import { ApiService, Disease } from '../../core/api.service';
+import { Action, ApiService, Disease } from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
+import { Confirmable, DiseaseConfirm } from './disease-confirm';
 import { DiseaseForm } from './disease-form';
+
+/** The Disease about to be deleted or restored. */
+interface Question {
+  action: Confirmable;
+  disease: Disease;
+}
 
 @Component({
   selector: 'app-diseases',
-  imports: [DiseaseForm],
+  imports: [DiseaseConfirm, DiseaseForm],
   templateUrl: './diseases.html',
   styleUrl: './diseases.scss',
 })
@@ -23,21 +29,24 @@ export class Diseases {
   private readonly injector = inject(Injector);
   private readonly session = inject(CurrentSession);
   private readonly host = inject(ElementRef);
-  private readonly opener = viewChild<ElementRef<HTMLButtonElement>>('opener');
-  private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
 
   /** Null until the list has been read, so that it is not called empty before then. */
   protected readonly diseases = signal<Disease[] | null>(null);
   protected readonly search = signal('');
-  /** The Diseases, but for deleted ones, that match the search, by name. */
+  /** Every Disease, by name. */
+  private readonly byName = computed(() =>
+    [...(this.diseases() ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+  );
+  /** Those that are not deleted. */
+  private readonly kept = computed(() => this.byName().filter((disease) => !disease.deleted));
+  protected readonly anyKept = computed(() => this.kept().length > 0);
+  protected readonly deleted = computed(() => this.byName().filter((disease) => disease.deleted));
+  /** Those that are not deleted and match the search. */
   protected readonly listed = computed(() => {
     const search = this.search().trim().toLowerCase();
-    return (this.diseases() ?? [])
-      .filter((disease) => !disease.deleted)
-      .filter((disease) =>
-        [disease.name, disease.category].some((value) => value.toLowerCase().includes(search)),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return this.kept().filter((disease) =>
+      [disease.name, disease.category].some((value) => value.toLowerCase().includes(search)),
+    );
   });
   /** Every category used, each once. */
   protected readonly categories = computed(() =>
@@ -45,16 +54,19 @@ export class Diseases {
       a.localeCompare(b),
     ),
   );
-  protected readonly mayAdd = computed(
-    () => !!this.session.session()?.rights['disease-master'].includes('add'),
-  );
-  protected readonly mayEdit = computed(
-    () => !!this.session.session()?.rights['disease-master'].includes('edit'),
-  );
+  protected readonly mayAdd = computed(() => this.may('add'));
+  protected readonly mayEdit = computed(() => this.may('edit'));
+  protected readonly mayDelete = computed(() => this.may('delete'));
+  /** What is being confirmed. Null while that popup is closed. */
+  protected readonly question = signal<Question | null>(null);
   /** What the popup is for: a new Disease, or the one being edited. Null while it is closed. */
   protected readonly target = signal<Disease | 'new' | null>(null);
   /** What was just done. */
   protected readonly done = signal<string | null>(null);
+
+  private may(action: Action): boolean {
+    return !!this.session.session()?.rights['disease-master'].includes(action);
+  }
 
   constructor() {
     this.load();
@@ -75,6 +87,16 @@ export class Diseases {
     this.show(disease);
   }
 
+  protected ask(action: Confirmable, disease: Disease): void {
+    this.done.set(null);
+    this.question.set({ action, disease });
+  }
+
+  protected confirmed(changed: Disease): void {
+    this.replace(changed);
+    this.done.set(`${changed.name} was ${changed.deleted ? 'deleted' : 'restored'}.`);
+  }
+
   private show(target: Disease | 'new'): void {
     this.done.set(null);
     this.target.set(target);
@@ -85,29 +107,49 @@ export class Diseases {
     this.done.set(`${disease.name} was added.`);
   }
 
-  protected saved(saved: Disease): void {
+  private replace(changed: Disease): void {
     this.diseases.update((diseases) =>
-      (diseases ?? []).map((disease) => (disease.id === saved.id ? saved : disease)),
+      (diseases ?? []).map((disease) => (disease.id === changed.id ? changed : disease)),
     );
+  }
+
+  protected saved(saved: Disease): void {
+    this.replace(saved);
     this.done.set(`${saved.name} was saved.`);
   }
 
   protected close(): void {
     const target = this.target();
     this.target.set(null);
-    afterNextRender(() => this.focusAfter(target), { injector: this.injector });
+    if (!target || target === 'new') return this.focusFirst('[data-add]');
+    // An edited Disease may have left the list, and its button with it.
+    this.focusFirst(`[data-edit="${target.id}"]`, '#disease-search', '[data-add]');
   }
 
-  /**
-   * Gives the focus back to the button that opened the popup. An edited Disease
-   * may have left the list, and its button with it.
-   */
-  private focusAfter(target: Disease | 'new' | null): void {
+  protected closeQuestion(): void {
+    const question = this.question();
+    if (!question) return;
+    this.question.set(null);
+    const { id } = question.disease;
+    const restore = `[data-restore="${id}"]`;
+    const others = ['#disease-search', '[data-add]'];
+    // The button pressed, or else what has taken its place.
+    this.focusFirst(
+      ...(question.action === 'delete'
+        ? [`[data-delete="${id}"]`, ...others, restore]
+        : [restore, `[data-delete="${id}"]`, ...others]),
+    );
+  }
+
+  /** Once the page is redrawn, focuses the first of these that is on it. */
+  private focusFirst(...selectors: string[]): void {
     const host = this.host.nativeElement as HTMLElement;
-    const button =
-      target && target !== 'new'
-        ? host.querySelector<HTMLElement>(`[data-edit="${target.id}"]`)
-        : this.opener()?.nativeElement;
-    (button ?? this.searchField()?.nativeElement ?? this.opener()?.nativeElement)?.focus();
+    afterNextRender(
+      () => {
+        const found = selectors.map((selector) => host.querySelector<HTMLElement>(selector));
+        found.find((element) => element)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 }

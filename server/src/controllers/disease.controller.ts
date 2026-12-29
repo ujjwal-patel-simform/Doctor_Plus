@@ -1,10 +1,11 @@
 import type { RequestHandler, Response } from 'express';
-import type { EditDiseaseInput, NewDiseaseInput } from '../routes/disease.routes.js';
+import type { DiseaseInput, EditDiseaseInput, NewDiseaseInput } from '../routes/disease.routes.js';
 import type { DiseaseService } from '../services/disease.service.js';
 
 const REFUSALS = {
   disease_exists: 'Disease already exists.',
   not_found: 'That Disease was not found.',
+  not_deleted: 'That Disease has already been restored.',
 };
 
 /** Answers with the Disease, or with why there is none. */
@@ -35,7 +36,19 @@ export const diseaseController = (service: DiseaseService) => {
     send(res, await service.edit(params.diseaseId, body, id));
   };
 
-  return { list, add, edit };
+  const remove: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as DiseaseInput;
+    const { id } = res.locals['user'] as { id: string };
+    send(res, await service.remove(params.diseaseId, id));
+  };
+
+  const restore: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as DiseaseInput;
+    const { id } = res.locals['user'] as { id: string };
+    send(res, await service.restore(params.diseaseId, id));
+  };
+
+  return { list, add, edit, remove, restore };
 };
 
 export type DiseaseController = ReturnType<typeof diseaseController>;

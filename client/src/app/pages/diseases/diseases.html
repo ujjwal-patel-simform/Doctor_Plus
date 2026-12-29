@@ -2,7 +2,7 @@
   <h1>Disease master</h1>
   <!-- Not before the list is read: a Disease added then would look like the whole list. -->
   @if (mayAdd() && diseases()) {
-  <button #opener type="button" class="btn" (click)="add()">Add disease</button>
+  <button data-add type="button" class="btn" (click)="add()">Add disease</button>
   }
 </header>
 <p class="done" role="status">{{ done() }}</p>
@@ -16,14 +16,22 @@
   (closed)="close()"
 />
 }
-@if (diseases(); as all) {
-@if (!all.length) {
+@if (question(); as open) {
+<app-disease-confirm
+  [action]="open.action"
+  [disease]="open.disease"
+  (confirmed)="confirmed($event)"
+  (stale)="load()"
+  (closed)="closeQuestion()"
+/>
+}
+@if (diseases()) {
+@if (!anyKept()) {
 <p class="muted">No diseases yet.</p>
 } @else {
 <div class="search">
   <label for="disease-search">Search by name or category</label>
   <input
-    #searchField
     id="disease-search"
     type="search"
     autocomplete="off"
@@ -40,7 +48,7 @@
       <th scope="col">Name</th>
       <th scope="col">Category</th>
       <th scope="col">Status</th>
-      @if (mayEdit()) {
+      @if (mayEdit() || mayDelete()) {
       <th scope="col">Actions</th>
       }
     </tr>
@@ -51,17 +59,31 @@
       <th scope="row">{{ disease.name }}</th>
       <td data-label="Category">{{ disease.category }}</td>
       <td data-label="Status">{{ disease.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
-      @if (mayEdit()) {
+      @if (mayEdit() || mayDelete()) {
       <td>
-        <button
-          type="button"
-          class="btn"
-          [attr.data-edit]="disease.id"
-          [attr.aria-label]="'Edit ' + disease.name"
-          (click)="edit(disease)"
-        >
-          Edit
-        </button>
+        <div class="row-actions">
+          @if (mayEdit()) {
+          <button
+            type="button"
+            class="btn"
+            [attr.data-edit]="disease.id"
+            [attr.aria-label]="'Edit ' + disease.name"
+            (click)="edit(disease)"
+          >
+            Edit
+          </button>
+          } @if (mayDelete()) {
+          <button
+            type="button"
+            class="btn"
+            [attr.data-delete]="disease.id"
+            [attr.aria-label]="'Delete ' + disease.name"
+            (click)="ask('delete', disease)"
+          >
+            Delete
+          </button>
+          }
+        </div>
       </td>
       }
     </tr>
@@ -69,5 +91,29 @@
   </tbody>
 </table>
 }
+}
+@if (deleted().length) {
+<section class="deleted" aria-labelledby="deleted-diseases">
+  <h2 id="deleted-diseases">Deleted Diseases</h2>
+  <ul>
+    @for (gone of deleted(); track gone.id) {
+    <li>
+      <span>{{ gone.name }}</span>
+      <span class="muted">{{ gone.category }}</span>
+      @if (mayDelete()) {
+      <button
+        type="button"
+        class="btn"
+        [attr.data-restore]="gone.id"
+        [attr.aria-label]="'Restore ' + gone.name"
+        (click)="ask('restore', gone)"
+      >
+        Restore
+      </button>
+      }
+    </li>
+    }
+  </ul>
+</section>
 }
 }

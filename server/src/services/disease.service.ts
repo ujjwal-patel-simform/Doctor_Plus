@@ -22,6 +22,18 @@ function fieldsToSave(others: Disease[], fields: NewDisease) {
   return { ...fields, category: stored?.category ?? fields.category };
 }
 
+/** What is saved to record who changed a Disease, and when. */
+const updatedBy = (editorId: string) => ({
+  lastUpdatedAt: new Date().toISOString(),
+  lastUpdatedById: editorId,
+});
+
+/** What a change to one Disease came to: the Disease, or why there is none. */
+function outcome<Refusal extends string>(result: Entity<Disease> | Refusal | undefined) {
+  if (result === undefined) return 'not_found';
+  return typeof result === 'string' ? result : describe(result);
+}
+
 export const diseaseService = (repository: DiseaseRepository) => ({
   /** Every Disease, deleted ones included. */
   async list() {
@@ -49,10 +61,25 @@ export const diseaseService = (repository: DiseaseRepository) => ({
         fields,
       );
       if (typeof saved === 'string') return saved;
-      return { ...saved, lastUpdatedAt: new Date().toISOString(), lastUpdatedById: editorId };
+      return { ...saved, ...updatedBy(editorId) };
     });
-    if (result === undefined) return 'not_found';
-    return typeof result === 'string' ? result : describe(result);
+    return outcome(result);
+  },
+
+  /** Marks a Disease deleted, keeping its record. */
+  async remove(id: string, editorId: string) {
+    const result = await repository.change<'not_found'>(id, (disease) =>
+      disease.deleted ? 'not_found' : { deleted: true, ...updatedBy(editorId) },
+    );
+    return outcome(result);
+  },
+
+  /** Brings back a deleted Disease as it was. */
+  async restore(id: string, editorId: string) {
+    const result = await repository.change<'not_deleted'>(id, (disease) =>
+      disease.deleted ? { deleted: false, ...updatedBy(editorId) } : 'not_deleted',
+    );
+    return outcome(result);
   },
 });
 

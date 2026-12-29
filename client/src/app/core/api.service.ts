@@ -222,6 +222,15 @@ export class ApiService {
     return this.http.put<Disease>(`/api/diseases/${id}`, disease, shownByCaller());
   }
 
+  /** Keeps the Disease's record, so that it can be restored. */
+  deleteDisease(id: string): Observable<Disease> {
+    return this.http.delete<Disease>(`/api/diseases/${id}`, shownByCaller());
+  }
+
+  restoreDisease(id: string): Observable<Disease> {
+    return this.http.post<Disease>(`/api/diseases/${id}/restore`, {}, shownByCaller());
+  }
+
   signOut(): Observable<void> {
     return this.http.delete<void>(SESSION_URL);
   }

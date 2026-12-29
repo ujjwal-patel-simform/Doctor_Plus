@@ -44,6 +44,48 @@ thead th {
   overflow-wrap: break-word;
 }
 
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.deleted {
+  margin-top: 32px;
+
+  h2 {
+    margin-bottom: 6px;
+    font-size: 16px;
+  }
+
+  // As many columns as there is room for.
+  ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr));
+    column-gap: 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  span {
+    overflow-wrap: anywhere;
+  }
+
+  .btn {
+    margin-inline-start: auto;
+  }
+}
+
 // On a phone each Disease becomes a block, with every value labelled.
 @media (max-width: t.$narrow) {
   table,
