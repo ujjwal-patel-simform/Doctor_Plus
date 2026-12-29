@@ -39,6 +39,8 @@ const DOCTOR_RIGHTS = {
   'disease-master': ALL,
   'report-master': ALL,
   ...ADMIN_ONLY,
+  // Fixed: which Users these reach is for the Users routes.
+  users: ALL,
 };
 
 const MANAGER_RIGHTS = {

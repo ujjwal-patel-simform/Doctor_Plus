@@ -27,7 +27,7 @@ export const signedOut: CanActivateFn = () => {
   return readSession().pipe(map((session) => (session ? home : true)));
 };
 
-/** For a page that only Admin may open. Others are sent to System status. */
+/** For a page that needs the right to view. Others are sent to System status. */
 export const mayView =
   (area: 'users' | 'roles'): CanActivateFn =>
   () => {

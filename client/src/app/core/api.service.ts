@@ -38,6 +38,9 @@ export interface Role {
   rights: Partial<Record<Module, Action[]>>;
 }
 
+/** A Role as the Users page needs it: enough to name it and to offer it. */
+export type RoleChoice = Omit<Role, 'rights'>;
+
 /** Who did something, with their current name. */
 export interface Person {
   id: string;
@@ -76,7 +79,7 @@ type DoctorField =
   | 'clinicName'
   | 'clinicAddress';
 
-/** What Admin fills in to add a User. The server checks it. */
+/** What is filled in to add a User. The server checks it. */
 export type NewUser = Record<
   'name' | 'username' | 'email' | 'phone' | 'roleId' | 'status',
   string
@@ -149,6 +152,11 @@ export class ApiService {
 
   users(): Observable<{ users: User[] }> {
     return this.http.get<{ users: User[] }>('/api/users');
+  }
+
+  /** Every Role, for whoever may view Users, who may not open the Roles page. */
+  userRoles(): Observable<{ roles: RoleChoice[] }> {
+    return this.http.get<{ roles: RoleChoice[] }>('/api/users/roles');
   }
 
   /** The new User signs in with the Starting password. */

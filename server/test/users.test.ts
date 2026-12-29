@@ -829,9 +829,9 @@ describe('Doctor details', () => {
 });
 
 describe('who may use Users', () => {
-  it.each(['manager', 'meera'])('refuses %s', async (username) => {
+  it('refuses a Manager', async () => {
     const { app, list, nurse } = await setUp();
-    const agent = await signedIn(app, username);
+    const agent = await signedIn(app, 'manager');
 
     for (const response of [
       await agent.get('/api/users'),

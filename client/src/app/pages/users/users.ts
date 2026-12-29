@@ -16,7 +16,7 @@ import {
   ApiService,
   NewUser,
   RestoreChoice,
-  Role,
+  RoleChoice,
   User,
   UserDetails,
 } from '../../core/api.service';
@@ -34,6 +34,9 @@ const REFUSED_FIELDS = new Map<unknown, Field>([
   ['role_unavailable', 'roleId'],
   ['role_needed', 'roleId'],
   ['own_role', 'roleId'],
+  ['role_not_allowed', 'roleId'],
+  ['username_deleted_ask_admin', 'username'],
+  ['email_deleted_ask_admin', 'email'],
   ['registration_required', 'registrationNo'],
 ]);
 
@@ -92,9 +95,18 @@ export class Users {
   private readonly users = signal<User[]>([]);
   protected readonly listed = computed(() => this.users().filter((user) => !user.deleted));
   protected readonly deleted = computed(() => this.users().filter((user) => user.deleted));
-  private readonly roles = signal<Role[]>([]);
+  private readonly roles = signal<RoleChoice[]>([]);
   /** The Roles that can be given to a User. */
   protected readonly choices = computed(() => this.roles().filter((role) => !role.deleted));
+  /** Whether a Doctor is signed in, who may only view and add Managers. */
+  protected readonly asDoctor = computed(
+    () => this.session.session()?.role?.builtIn === 'doctor',
+  );
+  /** Whether that leaves nobody to add: the built-in Manager Role is deleted. */
+  protected readonly noManagerRole = computed(
+    () =>
+      this.asDoctor() && this.roles().some((role) => role.builtIn === 'manager' && role.deleted),
+  );
   private readonly roleNames = computed(
     () => new Map(this.roles().map((role) => [role.id, role.name])),
   );
@@ -149,13 +161,18 @@ export class Users {
 
   private loadRoles(): void {
     this.api
-      .roles()
+      .userRoles()
       .subscribe({ next: ({ roles }) => this.roles.set(roles), error: () => undefined });
   }
 
   /** Whether this is the built-in Doctor Role, whatever it is called. */
   private isDoctor(roleId: string): boolean {
     return this.roles().find((role) => role.id === roleId)?.builtIn === 'doctor';
+  }
+
+  /** Whether the signed-in User may give someone this Role. */
+  protected mayGive(role: RoleChoice): boolean {
+    return !this.asDoctor() || role.builtIn === 'manager';
   }
 
   protected roleName(user: User): string {
@@ -353,6 +370,8 @@ export class Users {
       },
       error: (error: HttpErrorResponse) => {
         if (target === 'new') this.offerRestore(codeOf(error), fields as NewUser);
+        // It has been deleted since the Roles were read.
+        if (codeOf(error) === 'manager_deleted') this.loadRoles();
         this.refuse(errorsIn(error));
       },
     });

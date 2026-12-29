@@ -10,7 +10,7 @@ import type {
 } from '../repositories/user.repository.js';
 import { imageType } from './image-type.js';
 import { hashPassword } from './password.js';
-import { effectiveRights, may, type BuiltIn } from './rights.js';
+import { effectiveRights, may, type Action, type BuiltIn } from './rights.js';
 
 /** The sample Users, and the built-in Role each holds. */
 const FIRST_USERS = new Map<
@@ -55,6 +55,10 @@ type Refusal =
   | 'username_deleted'
   | 'email_taken'
   | 'email_deleted'
+  | 'username_deleted_ask_admin'
+  | 'email_deleted_ask_admin'
+  | 'manager_deleted'
+  | 'role_not_allowed'
   | 'role_unavailable'
   | 'registration_required';
 
@@ -66,18 +70,50 @@ const roleOf = (fields: { roleId?: string }, roles: Entity<Role>[]) =>
 const isDoctor = (role: Role | undefined) => role?.builtIn === 'doctor';
 
 /**
+ * Whether someone holding the `viewer` Role may see this User: an Admin sees
+ * everyone, a Doctor only Managers, and nobody else anyone. All three are the
+ * built-in Roles, whatever they are called.
+ */
+const visibleTo = (viewer: Role | undefined, user: User, roles: Entity<Role>[]) =>
+  viewer?.builtIn === 'admin' ||
+  (isDoctor(viewer) && roleOf(user, roles)?.builtIn === 'manager');
+
+/**
  * Why whoever is changing a User may no longer do so: they may have been
  * disabled, or given another Role, since their request came in. Checked in the
  * same step as the save, so that two Admins cannot leave none between them.
  */
-function revoked(editorId: string, users: Entity<User>[], roles: Entity<Role>[]) {
+function revoked(
+  editorId: string,
+  users: Entity<User>[],
+  roles: Entity<Role>[],
+  action: Action = 'edit',
+) {
   const editor = users.find((user) => user.id === editorId);
   if (!editor || editor.deleted || editor.status === 'disabled') return 'editor_disabled';
   const rights = effectiveRights(roleOf(editor, roles));
-  return may({ rights }, 'edit', 'users') ? undefined : 'editor_forbidden';
+  return may({ rights }, action, 'users') ? undefined : 'editor_forbidden';
 }
 
 export type Revoked = NonNullable<ReturnType<typeof revoked>>;
+
+/** The Role of the User with this id. */
+function roleHeldBy(id: string, users: Entity<User>[], roles: Entity<Role>[]) {
+  const user = users.find((other) => other.id === id);
+  return user && roleOf(user, roles);
+}
+
+/**
+ * Why the editor may not change this User, if they may not. A Doctor changes
+ * nobody: a User they cannot see is as if there were none.
+ */
+function barred(editorId: string, user: User, users: Entity<User>[], roles: Entity<Role>[]) {
+  const lost = revoked(editorId, users, roles);
+  if (lost) return lost;
+  const editor = roleHeldBy(editorId, users, roles);
+  if (!isDoctor(editor)) return undefined;
+  return visibleTo(editor, user, roles) ? 'editor_forbidden' : 'not_found';
+}
 
 /** What may be given when restoring a User whose Role is deleted. */
 export interface Chosen {
@@ -87,6 +123,22 @@ export interface Chosen {
 
 /** Editing leaves the status as it is. */
 export type UserDetails = Omit<NewUser, 'status'>;
+
+/** Why a Doctor may not add this User, if they may not. */
+function doctorRefusal(
+  fields: UserDetails,
+  others: Entity<User>[],
+  roles: Entity<Role>[],
+): Refusal | undefined {
+  const manager = roles.find((role) => role.builtIn === 'manager');
+  if (!manager || manager.deleted) return 'manager_deleted';
+  if (fields.roleId !== manager.id) return 'role_not_allowed';
+  const found = refusal(fields, others, roles);
+  // Nothing is told about a deleted User whom the Doctor may not restore.
+  if (found === 'username_deleted') return 'username_deleted_ask_admin';
+  if (found === 'email_deleted') return 'email_deleted_ask_admin';
+  return found;
+}
 
 /** Why these details cannot be saved beside the other Users, if they cannot. */
 function refusal(
@@ -144,24 +196,59 @@ export const userService = (
     return typeof result === 'object' ? describe(result, await users.list()) : result;
   }
 
+  /**
+   * Changes a User who is not deleted, in one step with checking that the editor
+   * may. `apply` returns the fields to save, or a refusal. 'not_found' for a
+   * deleted User, and undefined when there is no such User.
+   */
+  const change = <Refused extends string>(
+    id: string,
+    editorId: string,
+    apply: Parameters<typeof users.change<Refused>>[1],
+  ) =>
+    users.change<Refused | Revoked | 'not_found'>(id, (user, all, allRoles) => {
+      const why = barred(editorId, user, all, allRoles);
+      if (why) return why;
+      return user.deleted ? 'not_found' : apply(user, all, allRoles);
+    });
+
+  /** A test of whether the viewer, as they are now, may see a User. */
+  async function sightOf(viewerId: string, all: Entity<User>[]) {
+    const allRoles = await roles.list();
+    const viewer = roleHeldBy(viewerId, all, allRoles);
+    return (user: User) => visibleTo(viewer, user, allRoles);
+  }
+
   return {
-    async list() {
+    /** The Users the viewer may see. */
+    async list(viewerId: string) {
       const all = await users.list();
-      return all.map((user) => describe(user, all));
+      const seen = all.filter(await sightOf(viewerId, all));
+      return seen.map((user) => describe(user, all));
+    },
+
+    /** Every Role's name and state, deleted ones included, without its rights. */
+    async roleChoices() {
+      const all = await roles.list();
+      return all.map(({ id, builtIn, name, deleted }) => ({ id, builtIn, name, deleted }));
     },
 
     /** Adds a User with the Starting password. The text must already be trimmed. */
     async add(fields: NewUser, editorId: string) {
       const passwordHash = await hashPassword(startingPassword);
-      const result = await users.add<Refusal>(
-        (all, allRoles) =>
-          refusal(fields, all, allRoles) ?? {
+      const result = await users.add<Revoked | Refusal>((all, allRoles) => {
+        const lost = revoked(editorId, all, allRoles, 'add');
+        if (lost) return lost;
+        const check = isDoctor(roleHeldBy(editorId, all, allRoles)) ? doctorRefusal : refusal;
+        return (
+          check(fields, all, allRoles) ?? {
             ...toSave(fields, allRoles),
             ...updatedBy(editorId),
             addedById: editorId,
             passwordHash,
-          },
-      );
+          }
+        );
+      });
       return describeSaved(result);
     },
 
@@ -171,9 +258,7 @@ export const userService = (
      * Undefined when there is no such User.
      */
     async edit(id: string, fields: UserDetails, editorId: string) {
-      const result = await users.change<Revoked | Refusal | 'own_role'>(id, (user, all, allRoles) => {
-        const lost = revoked(editorId, all, allRoles);
-        if (lost) return lost;
+      const result = await change<Refusal | 'own_role'>(id, editorId, (user, all, allRoles) => {
         if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
         const others = all.filter((other) => other.id !== id);
         return (
@@ -191,9 +276,7 @@ export const userService = (
      * who cannot disable themselves. Undefined when there is no such User.
      */
     async setStatus(id: string, status: NewUser['status'], editorId: string) {
-      const result = await users.change<Revoked | 'own_status'>(id, (_user, all, allRoles) => {
-        const lost = revoked(editorId, all, allRoles);
-        if (lost) return lost;
+      const result = await change<'own_status'>(id, editorId, () => {
         if (id === editorId && status === 'disabled') return 'own_status';
         return { status, ...updatedBy(editorId) };
       });
@@ -206,9 +289,7 @@ export const userService = (
      * User to delete.
      */
     async remove(id: string, editorId: string) {
-      const result = await users.change<Revoked | 'own_delete'>(id, (_user, all, allRoles) => {
-        const lost = revoked(editorId, all, allRoles);
-        if (lost) return lost;
+      const result = await change<'own_delete'>(id, editorId, () => {
         if (id === editorId) return 'own_delete';
         return { deleted: true, ...updatedBy(editorId) };
       });
@@ -221,10 +302,15 @@ export const userService = (
      * have none. Undefined when there is no such User.
      */
     async restore(id: string, chosen: Chosen, editorId: string) {
-      type Result = Revoked | 'role_needed' | 'role_unavailable' | 'registration_required';
-      const result = await users.changeIncludingDeleted<Result>(id, (user, all, allRoles) => {
-        const lost = revoked(editorId, all, allRoles);
-        if (lost) return lost;
+      type Result =
+        | Revoked
+        | 'not_found'
+        | 'role_needed'
+        | 'role_unavailable'
+        | 'registration_required';
+      const result = await users.change<Result>(id, (user, all, allRoles) => {
+        const why = barred(editorId, user, all, allRoles);
+        if (why) return why;
         const kept = roleOf(user, allRoles);
         // Nothing to restore, so nobody has updated them.
         if (!user.deleted) return { deleted: false };
@@ -246,8 +332,9 @@ export const userService = (
      * it is an image. Undefined when there is no such User.
      */
     async setLogo(id: string, content: Buffer, editorId: string) {
-      const result = await users.change<'logo_type' | 'not_doctor'>(
+      const result = await change<'logo_type' | 'not_doctor'>(
         id,
+        editorId,
         async (user, _all, allRoles) => {
           if (!imageType(content)) return 'logo_type';
           if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
@@ -260,7 +347,7 @@ export const userService = (
 
     /** Undefined when there is no such User. */
     async removeLogo(id: string, editorId: string) {
-      const result = await users.change<'not_doctor'>(id, async (user, _all, allRoles) => {
+      const result = await change<'not_doctor'>(id, editorId, async (user, _all, allRoles) => {
         if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
         await logos.remove(user.id);
         return { logoVersion: '', ...updatedBy(editorId) };
@@ -268,10 +355,11 @@ export const userService = (
       return describeSaved(result);
     },
 
-    /** Undefined when there is no such User, or they have no logo. */
-    async logo(id: string) {
-      const user = await users.get(id);
-      if (!user?.logoVersion) return undefined;
+    /** Undefined when the viewer sees no such User, or they have no logo. */
+    async logo(id: string, viewerId: string) {
+      const all = await users.list();
+      const user = all.find((other) => other.id === id);
+      if (!user?.logoVersion || !(await sightOf(viewerId, all))(user)) return undefined;
       const content = await logos.read(user.id);
       const type = content && imageType(content);
       return type ? { type, content } : undefined;

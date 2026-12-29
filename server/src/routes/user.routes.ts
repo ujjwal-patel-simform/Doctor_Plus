@@ -107,6 +107,7 @@ export interface RestoreInput {
 export function userRoutes(controller: UserController): Router {
   const router = Router();
   router.get('/', controller.list);
+  router.get('/roles', controller.roles);
   router.post('/', requireRight('add', 'users'), validate({ body: newUser }), controller.add);
   router.put(
     '/:userId',

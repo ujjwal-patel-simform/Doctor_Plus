@@ -12,13 +12,17 @@ export const MODULES = [
   'report-master',
 ] as const;
 
-/** These cannot be ticked: they belong to Admin alone. */
-const ADMIN_AREAS = ['users', 'roles', 'clinic-setup'] as const;
+/**
+ * These cannot be ticked: they belong to Admin alone, but for the built-in
+ * Doctor Role's fixed rights over Users. Which Users those reach is decided by
+ * the Users service.
+ */
+const UNTICKABLE_AREAS = ['users', 'roles', 'clinic-setup'] as const;
 
 export const ACTIONS = ['view', 'add', 'edit', 'delete'] as const;
 
 export type Module = (typeof MODULES)[number];
-export type Area = Module | (typeof ADMIN_AREAS)[number];
+export type Area = Module | (typeof UNTICKABLE_AREAS)[number];
 export type Action = (typeof ACTIONS)[number];
 export type Ticks = Partial<Record<Module, Action[]>>;
 export type Rights = Record<Area, Action[]>;
@@ -76,6 +80,7 @@ export function effectiveRights(
   const granted = (area: Area): Action[] => {
     if (!role) return [];
     if (role.builtIn === 'admin') return ADMIN_RIGHTS[area] ?? [];
+    if (role.builtIn === 'doctor' && area === 'users') return all;
     const module = MODULES.find((m) => m === area);
     if (!module) return [];
     const ticked = role.ticks[module] ?? [];
@@ -85,7 +90,7 @@ export function effectiveRights(
     // Add, Edit and Delete always include View.
     return allowed.filter((a) => counted.includes(a) || (a === 'view' && counted.length > 0));
   };
-  const areas = [...MODULES, ...ADMIN_AREAS];
+  const areas = [...MODULES, ...UNTICKABLE_AREAS];
   return Object.fromEntries(areas.map((area) => [area, [...granted(area)]])) as Rights;
 }
 

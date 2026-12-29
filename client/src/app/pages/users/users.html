@@ -1,12 +1,15 @@
 <header>
   <h1>Users</h1>
-  @if (!adding()) {
+  @if (!adding() && !noManagerRole()) {
   <button #opener type="button" class="btn" [disabled]="saving()" (click)="add()">
     Add user
   </button>
   }
 </header>
 <p class="done" role="status">{{ done() }}</p>
+@if (noManagerRole()) {
+<p>The Manager Role has been deleted. Ask the Admin.</p>
+}
 @for (target of forms(); track target) {
 @let user = target === 'new' ? null : target;
 <!-- The server checks every field, so that each message is beside its field. -->
@@ -97,7 +100,9 @@
     >
       <option value="">Choose a Role</option>
       @for (role of choices(); track role.id) {
-      <option [value]="role.id" [selected]="role.id === user?.roleId">{{ role.name }}</option>
+      <option [value]="role.id" [selected]="role.id === user?.roleId" [disabled]="!mayGive(role)">
+        {{ role.name }}
+      </option>
       }
     </select>
     @if (errors().roleId; as message) {
@@ -274,6 +279,9 @@
       <td data-label="Added by">{{ user.addedBy?.name ?? '—' }}</td>
       <td data-label="Last updated">{{ lastUpdated(user) }}</td>
       <td>
+        @if (asDoctor()) {
+        <span class="muted">Read only</span>
+        } @else {
         <div class="row-actions">
           <button
             #editButton
@@ -307,6 +315,7 @@
           </button>
           }
         </div>
+        }
       </td>
     </tr>
     }
@@ -324,6 +333,7 @@
       <span class="muted history">
         Added by {{ gone.addedBy?.name ?? '—' }} · Last updated {{ lastUpdated(gone) }}
       </span>
+      @if (!asDoctor()) {
       <button
         #restoreButton
         type="button"
@@ -386,6 +396,7 @@
           <button type="button" class="btn" (click)="cancelRestore(restoreButton)">Cancel</button>
         </div>
       </form>
+      }
       }
     </li>
     }

@@ -152,18 +152,21 @@ describe('a Doctor’s logo', () => {
     }
   });
 
-  it.each(['manager', 'meera'])('is refused to %s', async (username) => {
+  it.each([
+    ['manager', [403, 403, 403]],
+    // Meera is a Doctor, and so sees no Doctor, not even themselves.
+    ['meera', [404, 404, 404]],
+  ])('is refused to %s', async (username, statuses) => {
     const { app, url, upload, read } = await setUp();
     await upload(PNG).expect(200);
     const agent = await signedIn(app, username);
 
-    for (const response of [
+    const responses = [
       await agent.get(url),
       await agent.put(url).set('Content-Type', 'application/octet-stream').send(JPEG),
       await agent.delete(url),
-    ]) {
-      expect(response.status).toBe(403);
-    }
+    ];
+    expect(responses.map((response) => response.status)).toEqual(statuses);
     expect((await read()).body).toEqual(PNG);
   });
 

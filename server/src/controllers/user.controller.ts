@@ -18,6 +18,10 @@ const REFUSALS = {
   username_deleted: 'A deleted User has that username.',
   email_deleted: 'A deleted User has that email.',
   role_needed: 'Their Role has been deleted. Choose a new one.',
+  username_deleted_ask_admin: 'A deleted User has that username. Ask the Admin.',
+  email_deleted_ask_admin: 'A deleted User has that email. Ask the Admin.',
+  manager_deleted: 'The Manager Role has been deleted. Ask the Admin.',
+  role_not_allowed: 'You can only add a Manager.',
   username_taken: 'That username is already used.',
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',
@@ -29,13 +33,13 @@ const REFUSALS = {
 /** Answers with the User, or with why there is none. */
 function send(
   res: Response,
-  user: object | keyof typeof REFUSALS | Revoked | undefined,
+  user: object | keyof typeof REFUSALS | Revoked | 'not_found' | undefined,
   status = 200,
 ) {
   // Whoever asked has lost the right to since their request came in.
   if (user === 'editor_disabled') return unauthenticated(res);
   if (user === 'editor_forbidden') return forbidden(res);
-  if (!user) {
+  if (!user || user === 'not_found') {
     res.status(404).json({ error: { code: 'not_found', message: 'That User was not found.' } });
   } else if (typeof user === 'string') {
     res
@@ -48,7 +52,12 @@ function send(
 
 export const userController = (service: UserService) => {
   const list: RequestHandler = async (_req, res) => {
-    res.json({ users: await service.list() });
+    const viewer = res.locals['user'] as { id: string };
+    res.json({ users: await service.list(viewer.id) });
+  };
+
+  const roles: RequestHandler = async (_req, res) => {
+    res.json({ roles: await service.roleChoices() });
   };
 
   const add: RequestHandler = async (_req, res) => {
@@ -95,7 +104,8 @@ export const userController = (service: UserService) => {
 
   const logo: RequestHandler = async (_req, res) => {
     const { params } = res.locals['input'] as UserInput;
-    const found = await service.logo(params.userId);
+    const viewer = res.locals['user'] as { id: string };
+    const found = await service.logo(params.userId, viewer.id);
     if (!found) {
       res.status(404).json({ error: { code: 'not_found', message: 'That logo was not found.' } });
       return;
@@ -104,7 +114,7 @@ export const userController = (service: UserService) => {
     res.type(found.type).send(found.content);
   };
 
-  return { list, add, edit, remove, restore, setStatus, setLogo, removeLogo, logo };
+  return { list, roles, add, edit, remove, restore, setStatus, setLogo, removeLogo, logo };
 };
 
 export type UserController = ReturnType<typeof userController>;

@@ -42,7 +42,7 @@ export type DoctorDetails = Pick<
 /** What a sample User is given if stored without it. */
 export type SampleDetails = Pick<User, 'roleId' | 'name' | 'email' | 'registrationNo'>;
 
-type Change<Result extends string | undefined> = (
+type Change<Result extends string> = (
   user: Entity<User>,
   users: Entity<User>[],
   roles: Entity<Role>[],
@@ -51,19 +51,6 @@ type Change<Result extends string | undefined> = (
 export const userRepository = (
   store: Pick<Store<'users' | 'roles' | 'sessions'>, 'repository' | 'transaction'>,
 ) => {
-  const changeUser = <Result extends string | undefined>(id: string, change: Change<Result>) =>
-    store.transaction(async (tx) => {
-      const repository = tx.repository<User>('users');
-      const all = await repository.list();
-      const user = all.find((u) => u.id === id);
-      if (!user) return undefined;
-      const result = await change(user, all, await tx.repository<Role>('roles').list());
-      if (typeof result !== 'object') return result;
-      if (result.status === 'disabled' || result.deleted) {
-        await deleteSessions(tx.repository<Session>('sessions'), (s) => s.userId === id);
-      }
-      return repository.update(id, result);
-    });
   return {
   list: () => store.repository<User>('users').list(),
   get: (id: string) => store.repository<User>('users').get(id),
@@ -88,18 +75,24 @@ export const userRepository = (
       return typeof result === 'string' ? result : repository.add(result);
     }),
   /**
-   * Reads and changes a User in one step with reading the others and the Roles.
-   * `change` returns the fields to save, or a refusal, which is passed back and
-   * saves nothing. Undefined when there is no such User, or they are deleted. A
-   * User saved as disabled or deleted loses their sessions in the same step.
+   * Reads and changes a User, deleted or not, in one step with reading the others
+   * and the Roles. `change` returns the fields to save, or a refusal, which is
+   * passed back and saves nothing. Undefined when there is no such User. A User
+   * saved as disabled or deleted loses their sessions in the same step.
    */
   change: <Refusal extends string>(id: string, change: Change<Refusal>) =>
-    changeUser(id, (user, users, roles) =>
-      user.deleted ? undefined : change(user, users, roles),
-    ),
-  /** As `change`, but reaches deleted Users too. */
-  changeIncludingDeleted: <Refusal extends string>(id: string, change: Change<Refusal>) =>
-    changeUser(id, change),
+    store.transaction(async (tx) => {
+      const repository = tx.repository<User>('users');
+      const all = await repository.list();
+      const user = all.find((u) => u.id === id);
+      if (!user) return undefined;
+      const result = await change(user, all, await tx.repository<Role>('roles').list());
+      if (typeof result !== 'object') return result;
+      if (result.status === 'disabled' || result.deleted) {
+        await deleteSessions(tx.repository<Session>('sessions'), (s) => s.userId === id);
+      }
+      return repository.update(id, result);
+    }),
   /** Gives each named User those of their details that they are stored without. */
   addMissingDetails: (details: Map<string, SampleDetails>) =>
     store.transaction(async (tx) => {

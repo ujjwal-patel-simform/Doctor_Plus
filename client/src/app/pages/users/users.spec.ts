@@ -40,6 +40,7 @@ describe('Users page', () => {
     url: string,
     userRights: Action[] = ['view', 'add', 'edit', 'delete'],
     users: object[] = USERS,
+    options: { builtIn?: BuiltIn; roles?: object[] } = {},
   ) {
     TestBed.configureTestingModule({
       providers: [
@@ -60,14 +61,15 @@ describe('Users page', () => {
       vi.waitFor(() => {
         for (const request of server.match('/api/session')) {
           // Signed in as Asha Admin, whose id in USERS is `admin`.
-          request.flush({ ...sessionWith({ users: userRights }), id: 'admin' });
+          const own = options.builtIn && { id: 'r', builtIn: options.builtIn, name: 'Any name' };
+          request.flush({ ...sessionWith({ users: userRights }), id: 'admin', role: own ?? null });
         }
         for (const request of server.match({ method: 'GET', url: '/api/users' })) {
           // A fresh list each time, as a server would send.
           request.flush({ users: [...users] });
         }
-        for (const request of server.match({ method: 'GET', url: '/api/roles' })) {
-          request.flush({ roles: ROLES });
+        for (const request of server.match({ method: 'GET', url: '/api/users/roles' })) {
+          request.flush({ roles: options.roles ?? ROLES });
         }
         for (const request of server.match('/api/health')) {
           request.flush({ status: 'ok', storage: 'ok' });
@@ -1031,7 +1033,7 @@ describe('Users page', () => {
     refused(await app.sent(), 'role_unavailable', 'That Role is not available. Choose another.');
     const server = TestBed.inject(HttpTestingController);
     let reads: ReturnType<typeof server.match> = [];
-    await vi.waitFor(() => expect((reads = server.match('/api/roles'))).toHaveLength(1));
+    await vi.waitFor(() => expect((reads = server.match('/api/users/roles'))).toHaveLength(1));
     reads[0]!.flush({ roles: ROLES.filter((r) => r.id !== 'r3') });
 
     await app.shows(() =>
@@ -1081,5 +1083,114 @@ describe('Users page', () => {
     app.field('Username').dispatchEvent(new Event('input', { bubbles: true }));
 
     await app.shows(() => expect(app.button('Restore Gita Sen instead')).toBeUndefined());
+  });
+
+  describe('for a Doctor', () => {
+    const ALL: Action[] = ['view', 'add', 'edit', 'delete'];
+    const MANAGER = role('r5', 'Front office', false, 'manager');
+    const WITH_MANAGER = [...ROLES, MANAGER];
+    const NISHA = user('Nisha Rao', 'nisha', 'r5');
+    const openAsDoctor = (users: object[] = [NISHA], roles: object[] = WITH_MANAGER) =>
+      open('/users', ALL, users, { builtIn: 'doctor', roles });
+    const add = (app: Awaited<ReturnType<typeof open>>) => app.button('Add user');
+
+    it('is linked from the sidebar, and opens', async () => {
+      const app = await openAsDoctor();
+
+      await app.shows(() => {
+        expect(app.links()).toEqual(['System status', 'Users']);
+        expect(app.rows().map((row) => row[4])).toEqual(['Front office']);
+      });
+    });
+
+    it('offers only Manager, with the other Roles shown as unavailable', async () => {
+      const app = await openAsDoctor();
+      await app.openForm();
+
+      const options = [...(app.field('Role') as HTMLSelectElement).options].slice(1);
+      expect(options.map((option) => [option.textContent!.trim(), option.disabled])).toEqual([
+        ['Admin', true],
+        ['Physician', true],
+        ['Front desk', true],
+        ['Front office', false],
+      ]);
+    });
+
+    it('offers every Role to an Admin', async () => {
+      const app = await open('/users', ALL, [NISHA], { builtIn: 'admin', roles: WITH_MANAGER });
+      await app.openForm();
+
+      const options = [...(app.field('Role') as HTMLSelectElement).options];
+      expect(options.filter((option) => option.disabled)).toEqual([]);
+    });
+
+    it('adds a Manager', async () => {
+      const app = await openAsDoctor();
+      await app.openForm();
+      app.fill({ ...NEW, Role: 'r5' });
+
+      app.save();
+
+      const request = await app.sent();
+      expect(request.request.body).toMatchObject({ username: 'ravi', roleId: 'r5' });
+      request.flush({ ...user('Ravi Shah', 'ravi', 'r5'), addedBy: DR_MEERA });
+      await app.shows(() => expect(app.rows()).toHaveLength(2));
+    });
+
+    it('has no controls to edit, disable, delete or restore, and says so', async () => {
+      const gone = { ...user('Gita Sen', 'gita', 'r5'), deleted: true };
+      const app = await openAsDoctor([NISHA, gone]);
+
+      await app.shows(() => {
+        expect(app.all('tbody td:last-child').map((cell) => cell.textContent!.trim())).toEqual([
+          'Read only',
+        ]);
+        expect(app.element.querySelector('.deleted li')?.textContent).toContain('Gita Sen');
+      });
+      expect(app.all('tbody button, .deleted button')).toEqual([]);
+    });
+
+    it('cannot add while the Manager Role is deleted, and is told to ask the Admin', async () => {
+      const app = await openAsDoctor([NISHA], [...ROLES, { ...MANAGER, deleted: true }]);
+
+      await app.shows(() =>
+        expect(app.element.textContent).toContain(
+          'The Manager Role has been deleted. Ask the Admin.',
+        ),
+      );
+      expect(add(app)).toBeUndefined();
+    });
+
+    it('is told the Manager Role was deleted while adding', async () => {
+      const app = await openAsDoctor();
+      await app.openForm();
+      app.fill({ ...NEW, Role: 'r5' });
+      app.save();
+
+      const message = 'The Manager Role has been deleted. Ask the Admin.';
+      refused(await app.sent(), 'manager_deleted', message);
+
+      await app.shows(() =>
+        expect(app.element.querySelector('form [role="alert"]')?.textContent?.trim()).toBe(message),
+      );
+    });
+
+    it.each([
+      ['Username', 'username_deleted_ask_admin', 'A deleted User has that username. Ask the Admin.'],
+      ['Email', 'email_deleted_ask_admin', 'A deleted User has that email. Ask the Admin.'],
+    ])('is told to ask the Admin about a deleted %s', async (label, code, message) => {
+      const app = await openAsDoctor();
+      await app.openForm();
+      app.fill({ ...NEW, Role: 'r5' });
+      app.save();
+
+      refused(await app.sent(), code, message);
+
+      await app.shows(() => expect(app.errorOf(label)).toBe(message));
+      expect(app.all('form button').map((b) => b.textContent!.trim())).toEqual([
+        'Save user',
+        'Cancel',
+      ]);
+    });
   });
 });
