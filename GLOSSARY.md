@@ -58,6 +58,18 @@ _Avoid_: Receptionist
 **Patient**:
 A person a clinic treats, recorded by that clinic and having no login. The same person treated at two clinics is two patients. A Patient's history is visible to every Doctor in that Clinic.
 
+**Disease**:
+A named condition in the shared list that a Doctor can pick when treating a Patient. It belongs to one category, and no two Diseases have the same name.
+_Avoid_: Diagnosis, illness
+
+**Inactive Disease**:
+A Disease that stays in the list but can no longer be picked. Past records still show it.
+_Avoid_: Disabled
+
+**Deleted Disease**:
+A Disease removed from the list but kept so that past records still show it. It can be restored, and its name cannot be used for another Disease.
+_Avoid_: Archived, removed
+
 **Consent**:
 A Patient's agreement, or a parent's or guardian's for a child, to a Clinic keeping their data, given against a particular version of the privacy notice and recorded by a staff member.
 _Avoid_: Client, customer
