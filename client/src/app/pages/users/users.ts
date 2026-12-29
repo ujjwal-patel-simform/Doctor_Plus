@@ -220,7 +220,7 @@ export class Users {
     });
   }
 
-  /** Deletes the User once Admin confirms. Failures show in the pop-up notice. */
+  /** Deletes the User once that is confirmed. Failures show in the pop-up notice. */
   protected remove(user: User): void {
     if (this.deletingOrRestoring.has(user.id)) return;
     const question = `Delete ${user.name}? Their record is kept, and you can restore them.`;
@@ -284,6 +284,8 @@ export class Users {
       },
       error: (error: HttpErrorResponse) => {
         this.deletingOrRestoring.delete(user.id);
+        // It has been deleted since the Roles were read.
+        if (codeOf(error) === 'manager_deleted') this.loadRoles();
         if (!choice && codeOf(error) === 'role_needed') this.askForRole(user);
         else if (choice) {
           if (codeOf(error) === 'role_unavailable') {

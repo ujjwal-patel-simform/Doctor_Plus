@@ -130,20 +130,29 @@ export type UserDetails = Omit<NewUser, 'status'>;
 /** Why a Doctor may not add this User, if they may not. */
 function doctorRefusal(
   fields: UserDetails,
-  others: Entity<User>[],
+  all: Entity<User>[],
   roles: Entity<Role>[],
+  editorId: string,
 ): Refusal | undefined {
   const manager = roles.find((role) => role.builtIn === 'manager');
   if (!manager || manager.deleted) return 'manager_deleted';
   if (fields.roleId !== manager.id) return 'role_not_allowed';
-  return askAdmin(refusal(fields, others, roles));
+  return hideUnrestorable(refusal(fields, all, roles), fields, editorId, all, roles);
 }
 
 /** Nothing is told about a deleted User whom a Doctor may not restore. */
-function askAdmin(found: Refusal | undefined): Refusal | undefined {
-  if (found === 'username_deleted') return 'username_deleted_ask_admin';
-  if (found === 'email_deleted') return 'email_deleted_ask_admin';
-  return found;
+function hideUnrestorable(
+  found: Refusal | undefined,
+  fields: UserDetails,
+  editorId: string,
+  all: Entity<User>[],
+  roles: Entity<Role>[],
+): Refusal | undefined {
+  if (found !== 'username_deleted' && found !== 'email_deleted') return found;
+  const field = found === 'username_deleted' ? 'username' : 'email';
+  const gone = all.find((user) => same(user[field], fields[field]));
+  if (gone && !barred(editorId, gone, all, roles)) return found;
+  return `${found}_ask_admin`;
 }
 
 /** Why these details cannot be saved beside the other Users, if they cannot. */
@@ -245,9 +254,11 @@ export const userService = (
       const result = await users.add<Revoked | Refusal>((all, allRoles) => {
         const lost = revoked(editorId, all, allRoles, 'add');
         if (lost) return lost;
-        const check = isDoctor(roleHeldBy(editorId, all, allRoles)) ? doctorRefusal : refusal;
+        const found = isDoctor(roleHeldBy(editorId, all, allRoles))
+          ? doctorRefusal(fields, all, allRoles, editorId)
+          : refusal(fields, all, allRoles);
         return (
-          check(fields, all, allRoles) ?? {
+          found ?? {
             ...toSave(fields, allRoles),
             ...updatedBy(editorId),
             addedById: editorId,
@@ -272,7 +283,7 @@ export const userService = (
         const others = all.filter((other) => other.id !== id);
         const found = refusal(fields, others, allRoles);
         return (
-          (asDoctor ? askAdmin(found) : found) ?? {
+          (asDoctor ? hideUnrestorable(found, fields, editorId, all, allRoles) : found) ?? {
             ...toSave(fields, allRoles),
             ...updatedBy(editorId),
           }
@@ -299,9 +310,7 @@ export const userService = (
      * User to delete.
      */
     async remove(id: string, editorId: string) {
-      const result = await change<'own_delete' | Revoked>(id, editorId, (_user, all, allRoles) => {
-        // A Doctor does not delete or restore yet.
-        if (isDoctor(roleHeldBy(editorId, all, allRoles))) return 'editor_forbidden';
+      const result = await change<'own_delete'>(id, editorId, () => {
         if (id === editorId) return 'own_delete';
         return { deleted: true, ...updatedBy(editorId) };
       });
@@ -317,19 +326,20 @@ export const userService = (
       type Result =
         | Revoked
         | 'not_found'
+        | 'manager_deleted'
         | 'role_needed'
         | 'role_unavailable'
         | 'registration_required';
       const result = await users.change<Result>(id, (user, all, allRoles) => {
         const why = barred(editorId, user, all, allRoles);
         if (why) return why;
-        // A Doctor does not delete or restore yet.
-        if (isDoctor(roleHeldBy(editorId, all, allRoles))) return 'editor_forbidden';
         const kept = roleOf(user, allRoles);
         // Nothing to restore, so nobody has updated them.
         if (!user.deleted) return { deleted: false };
         const restored = { deleted: false, ...updatedBy(editorId) };
         if (kept && !kept.deleted) return restored;
+        // A Doctor restores only a Manager, and gives no other Role.
+        if (isDoctor(roleHeldBy(editorId, all, allRoles))) return 'manager_deleted';
         if (!chosen.roleId) return 'role_needed';
         const role = roleOf(chosen, allRoles);
         if (!role || role.deleted) return 'role_unavailable';

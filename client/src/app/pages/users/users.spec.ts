@@ -69,7 +69,7 @@ describe('Users page', () => {
           request.flush({ users: [...users] });
         }
         for (const request of server.match({ method: 'GET', url: '/api/users/roles' })) {
-          request.flush({ roles: options.roles ?? ROLES });
+          request.flush({ roles: [...(options.roles ?? ROLES)] });
         }
         for (const request of server.match('/api/health')) {
           request.flush({ status: 'ok', storage: 'ok' });
@@ -1137,19 +1137,6 @@ describe('Users page', () => {
       await app.shows(() => expect(app.rows()).toHaveLength(2));
     });
 
-    it('has no controls to edit, disable, delete or restore, and says so', async () => {
-      const gone = { ...user('Gita Sen', 'gita', 'r5'), deleted: true };
-      const app = await openAsDoctor([NISHA, gone]);
-
-      await app.shows(() => {
-        expect(app.all('tbody td:last-child').map((cell) => cell.textContent!.trim())).toEqual([
-          'Read only',
-        ]);
-        expect(app.element.querySelector('.deleted li')?.textContent).toContain('Gita Sen');
-      });
-      expect(app.all('tbody button, .deleted button')).toEqual([]);
-    });
-
     it('cannot add while the Manager Role is deleted, and is told to ask the Admin', async () => {
       const app = await openAsDoctor([NISHA], [...ROLES, { ...MANAGER, deleted: true }]);
 
@@ -1205,10 +1192,75 @@ describe('Users page', () => {
           [...cell.querySelectorAll('button, span')].map((c) => c.textContent!.trim()),
         );
 
-    it('offers Edit and Disable only on Managers they added', async () => {
+    it('offers Edit, Disable and Delete only on Managers they added', async () => {
       const app = await openAsDoctor([OWN, OTHERS]);
 
-      await app.shows(() => expect(actions(app)).toEqual([['Edit', 'Disable'], ['Read only']]));
+      await app.shows(() =>
+        expect(actions(app)).toEqual([['Edit', 'Disable', 'Delete'], ['Read only']]),
+      );
+    });
+
+    it('offers Restore only on deleted Managers they added, and says so', async () => {
+      const app = await openAsDoctor([
+        { ...OWN, deleted: true },
+        { ...OTHERS, deleted: true },
+      ]);
+
+      await app.shows(() => {
+        expect(deletedList(app)).toEqual(['Gita Sen', 'Nisha Rao']);
+        expect(
+          app.all('.deleted li > :last-child').map((last) => last.textContent!.trim()),
+        ).toEqual(['Restore', 'Read only']);
+      });
+    });
+
+    it('deletes and restores a Manager they added', async () => {
+      confirming(true);
+      const app = await openAsDoctor([OWN]);
+      await app.shows(() => expect(app.button('Delete')).toBeDefined());
+      app.button('Delete')!.click();
+
+      (await app.only(app.deletes)).flush({ ...OWN, deleted: true });
+
+      await app.shows(() => expect(app.button('Restore')).toBeDefined());
+      app.button('Restore')!.click();
+      const request = await app.sent();
+      expect(request.request.url).toBe('/api/users/gita/restore');
+      request.flush(OWN);
+      await app.shows(() => expect(app.rows()).toHaveLength(1));
+    });
+
+    it.each([
+      ['username_deleted', 'A deleted User has that username.'],
+      ['email_deleted', 'A deleted User has that email.'],
+    ])('is offered Restore when adding is refused as %s', async (code, message) => {
+      const app = await openAsDoctor([{ ...OWN, deleted: true }]);
+      await app.shows(() => expect(add(app)).toBeDefined());
+      add(app)!.click();
+      await app.shows(() => expect(app.element.querySelector('form')).not.toBeNull());
+      app.fill({ ...NEW, Username: 'gita', Email: 'gita@example.com', Role: 'r5' });
+      app.save();
+
+      refused(await app.sent(), code, message);
+
+      await app.shows(() => expect(app.button('Restore Gita Sen instead')).toBeDefined());
+    });
+
+    it('is told to ask the Admin when the Manager Role was deleted before restoring', async () => {
+      const roles = [...WITH_MANAGER];
+      const app = await openAsDoctor([{ ...OWN, deleted: true }], roles);
+      await app.shows(() => expect(app.button('Restore')).toBeDefined());
+      roles[roles.length - 1] = { ...MANAGER, deleted: true };
+      app.button('Restore')!.click();
+
+      const message = 'The Manager Role has been deleted. Ask the Admin.';
+      refused(await app.sent(), 'manager_deleted', message);
+
+      await app.shows(() => {
+        expect(toast(app)).toContain(message);
+        expect(add(app)).toBeUndefined();
+      });
+      expect(app.element.querySelector('.deleted select')).toBeNull();
     });
 
     it('edits a Manager they added, who can only stay a Manager', async () => {

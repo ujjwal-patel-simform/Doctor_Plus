@@ -304,8 +304,6 @@
           >
             {{ action }}
           </button>
-          <!-- A Doctor does not delete or restore yet. -->
-          @if (!asDoctor()) {
           <button
             type="button"
             class="btn"
@@ -315,7 +313,6 @@
           >
             Delete
           </button>
-          }
           }
         </div>
         }
@@ -336,7 +333,9 @@
       <span class="muted history">
         Added by {{ gone.addedBy?.name ?? '—' }} · Last updated {{ lastUpdated(gone) }}
       </span>
-      @if (!asDoctor()) {
+      @if (!mayChange(gone)) {
+      <span class="muted">Read only</span>
+      } @else {
       <button
         #restoreButton
         type="button"

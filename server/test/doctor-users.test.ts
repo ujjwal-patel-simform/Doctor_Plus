@@ -326,12 +326,81 @@ describe('a Doctor and a Manager they added', () => {
     expect(response.body.error.code).toBe(code);
   });
 
-  it('cannot delete or restore them', async () => {
-    const { admin, meera, url } = await withOwnManager();
+  it('deletes them, which ends their sessions, and restores them', async () => {
+    const { app, meera, list, url, idOf } = await withOwnManager();
+    const gita = await signedIn(app, 'gita');
+    const by = { id: await idOf('meera'), name: 'Dr Meera Shah' };
 
-    await meera.delete(url).expect(403);
+    const deleted = await meera.delete(url).expect(200);
+
+    expect(deleted.body).toMatchObject({ deleted: true, lastUpdated: { by } });
+    await gita.get('/api/session').expect(401);
+    expect(usernames(await list(meera))).toContain('gita');
+
+    const restored = await meera.post(`${url}/restore`).send({}).expect(200);
+
+    expect(restored.body).toMatchObject({ deleted: false, lastUpdated: { by } });
+    await gita.get('/api/session').expect(401);
+    await signedIn(app, 'gita');
+  });
+
+  it('restores them after an Admin deleted them', async () => {
+    const { admin, meera, url, idOf } = await withOwnManager();
     await admin.delete(url).expect(200);
-    await meera.post(`${url}/restore`).send({}).expect(403);
+
+    const response = await meera.post(`${url}/restore`).send({}).expect(200);
+
+    expect(response.body).toMatchObject({
+      deleted: false,
+      addedBy: { id: await idOf('meera') },
+      lastUpdated: { by: { id: await idOf('meera') } },
+    });
+  });
+
+  it.each([
+    ['username', 'username_deleted'],
+    ['email', 'email_deleted'],
+  ])('is offered them back when adding with their %s', async (field, code) => {
+    const { meera, url, person } = await withOwnManager();
+    await meera.delete(url).expect(200);
+    const taken = person('gita')[field as 'username' | 'email'];
+
+    const response = await meera
+      .post('/api/users')
+      .send({ ...person('lata'), [field]: taken })
+      .expect(409);
+
+    expect(response.body.error.code).toBe(code);
+  });
+
+  it('is told to ask the Admin about them once deleted holding another Role', async () => {
+    const { admin, meera, url, person } = await withOwnManager();
+    await admin.put(url).send(person('gita', 'Admin')).expect(200);
+    await admin.delete(url).expect(200);
+
+    const response = await meera.post('/api/users').send(person('gita')).expect(409);
+
+    expect(response.body.error.code).toBe('username_deleted_ask_admin');
+    await meera.post(`${url}/restore`).send({}).expect(404);
+  });
+
+  it('is not offered them back while the Manager Role is deleted', async () => {
+    const context = await withOwnManager();
+    const { admin, meera, url, idOf, roleId } = context;
+    await meera.delete(url).expect(200);
+    await deleteManagerRole(context);
+
+    for (const body of [{}, { roleId: roleId('Admin') }]) {
+      const response = await meera.post(`${url}/restore`).send(body).expect(409);
+
+      expect(response.body.error).toEqual({
+        code: 'manager_deleted',
+        message: 'The Manager Role has been deleted. Ask the Admin.',
+      });
+    }
+    // Someone else’s is still refused as theirs to restore.
+    await meera.post(`/api/users/${await idOf('manager')}/restore`).send({}).expect(403);
+    await admin.post(`${url}/restore`).send({ roleId: roleId('Admin') }).expect(200);
   });
 
   it('answers not found once they hold another Role, until they are a Manager again', async () => {
@@ -352,6 +421,12 @@ describe('a Doctor and a Manager they added', () => {
 
     await ravi.put(url).send(person('gita')).expect(403);
     await ravi.put(`${url}/status`).send({ status: 'disabled' }).expect(403);
+    await ravi.delete(url).expect(403);
+    await admin.delete(url).expect(200);
+    await ravi.post(`${url}/restore`).send({}).expect(403);
+
+    const response = await ravi.post('/api/users').send(person('gita')).expect(409);
+    expect(response.body.error.code).toBe('username_deleted_ask_admin');
   });
 
   it.each([
