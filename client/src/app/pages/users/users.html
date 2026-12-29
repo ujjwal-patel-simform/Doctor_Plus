@@ -257,6 +257,8 @@
       <th scope="col">Phone</th>
       <th scope="col">Role</th>
       <th scope="col">Status</th>
+      <th scope="col">Added by</th>
+      <th scope="col">Last updated</th>
       <th scope="col">Actions</th>
     </tr>
   </thead>
@@ -269,6 +271,8 @@
       <td data-label="Phone">{{ user.phone }}</td>
       <td data-label="Role">{{ roleName(user) }}</td>
       <td data-label="Status">{{ user.status === 'disabled' ? 'Disabled' : 'Active' }}</td>
+      <td data-label="Added by">{{ user.addedBy?.name ?? '—' }}</td>
+      <td data-label="Last updated">{{ lastUpdated(user) }}</td>
       <td>
         <div class="row-actions">
           <button
@@ -317,6 +321,9 @@
     <li>
       <span>{{ gone.name }}</span>
       <span class="muted">{{ gone.username }}</span>
+      <span class="muted history">
+        Added by {{ gone.addedBy?.name ?? '—' }} · Last updated {{ lastUpdated(gone) }}
+      </span>
       <button
         #restoreButton
         type="button"

@@ -39,7 +39,7 @@ export async function createApp(
   const roles = roleRepository(store);
   const rolesService = roleService(roles);
   await rolesService.createBuiltInRoles();
-  const usersService = userService(users, roles, logoRepository(store), startingPassword);
+  const usersService = userService(users, roles, logoRepository(store), startingPassword, now);
   if (!production) await usersService.createFirstUsers();
   const sessions = await sessionService(users, roles, sessionRepository(store), now);
 

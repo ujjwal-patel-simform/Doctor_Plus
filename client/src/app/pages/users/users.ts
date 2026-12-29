@@ -1,8 +1,10 @@
+import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   ElementRef,
   Injector,
+  LOCALE_ID,
   afterNextRender,
   computed,
   inject,
@@ -47,6 +49,16 @@ const DELETED_HAS = new Map<unknown, Unique>([
 /** What is wrong with each field, and with the form as a whole. */
 type Errors = Partial<Record<Field | 'logo' | 'form', string>>;
 
+/** The User with that person's name as it now is, wherever they are named. */
+function renamed(user: User, { id, name }: User): User {
+  const { addedBy, lastUpdated } = user;
+  return {
+    ...user,
+    addedBy: addedBy?.id === id ? { id, name } : addedBy,
+    lastUpdated: lastUpdated?.by.id === id ? { ...lastUpdated, by: { id, name } } : lastUpdated,
+  };
+}
+
 function errorsIn(error: HttpErrorResponse): Errors {
   const field = REFUSED_FIELDS.get(codeOf(error));
   if (field) return { [field]: messageFor(error) };
@@ -65,6 +77,7 @@ function errorsIn(error: HttpErrorResponse): Errors {
 })
 export class Users {
   private readonly api = inject(ApiService);
+  private readonly locale = inject(LOCALE_ID);
   private readonly injector = inject(Injector);
   private readonly host = inject(ElementRef);
   private readonly session = inject(CurrentSession);
@@ -154,6 +167,12 @@ export class Users {
     return user.id === this.session.session()?.id;
   }
 
+  /** Such as "29 Dec 2026, Dr Meera Shah". */
+  protected lastUpdated({ lastUpdated }: User): string {
+    if (!lastUpdated) return '—';
+    return `${formatDate(lastUpdated.at, 'd MMM y', this.locale)}, ${lastUpdated.by.name}`;
+  }
+
   protected logoUrl(user: User): string {
     return this.api.logoUrl(user);
   }
@@ -167,9 +186,10 @@ export class Users {
     this.api.setStatus(user.id, status).subscribe({
       next: (saved) => {
         this.changingStatus.delete(user.id);
-        // Only the status: the answer's details may be older than a save's.
+        // Only what this changed: the answer's details may be older than a save's.
+        const { status: savedStatus, lastUpdated } = saved;
         this.users.update((users) =>
-          users.map((u) => (u.id === saved.id ? { ...u, status: saved.status } : u)),
+          users.map((u) => (u.id === saved.id ? { ...u, status: savedStatus, lastUpdated } : u)),
         );
         this.done.set(`${saved.name} was ${status === 'disabled' ? 'disabled' : 'enabled'}.`);
       },
@@ -391,7 +411,9 @@ export class Users {
   }
 
   private replace(saved: User): void {
-    this.users.update((users) => users.map((user) => (user.id === saved.id ? saved : user)));
+    this.users.update((users) =>
+      users.map((user) => (user.id === saved.id ? saved : renamed(user, saved))),
+    );
   }
 
   /** Puts the saved User in the list, and says so. */

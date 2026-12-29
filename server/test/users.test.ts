@@ -19,6 +19,13 @@ const NO_DETAILS = {
   logoVersion: '',
 };
 
+/** What a User whom nobody has added or changed shows for both. */
+const NO_HISTORY = { addedBy: null, lastUpdated: null };
+
+/** What a User added or changed just now shows for who did it. */
+const BY_ASHA = { id: expect.any(String), name: 'Asha Admin' };
+const UPDATED = { at: expect.any(String), by: BY_ASHA };
+
 async function signedIn(app: Express, username: string) {
   const agent = request.agent(app);
   await agent.post('/api/session').send({ username, password: PASSWORD }).expect(200);
@@ -62,6 +69,7 @@ describe('listing Users', () => {
         status: 'active',
         deleted: false,
         ...NO_DETAILS,
+        ...NO_HISTORY,
         ...(username === 'meera' && { registrationNo: 'SAMPLE-101' }),
       })),
     );
@@ -95,7 +103,10 @@ describe('adding a User', () => {
     const response = await add({ name: '  Nisha Rao ', username: ' nisha ' });
 
     expect(response.status).toBe(201);
-    expect(response.body).toEqual({ id: expect.any(String), ...nurse, deleted: false, ...NO_DETAILS });
+    expect(response.body).toEqual({
+      ...{ id: expect.any(String), ...nurse, deleted: false, ...NO_DETAILS },
+      ...{ addedBy: BY_ASHA, lastUpdated: UPDATED },
+    });
     expect(await list()).toContainEqual(response.body);
   });
 
@@ -375,7 +386,7 @@ describe('deleting and restoring a User', () => {
     const response = await remove();
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ ...before, deleted: true });
+    expect(response.body).toEqual({ ...before, deleted: true, lastUpdated: UPDATED });
     expect(await stored()).toEqual(response.body);
   });
 
@@ -456,7 +467,7 @@ describe('deleting and restoring a User', () => {
     const response = await restore();
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual(before);
+    expect(response.body).toEqual({ ...before, lastUpdated: UPDATED });
     expect((await signIn()).body.error.code).toBe('login_disabled');
   });
 
@@ -556,6 +567,7 @@ describe('editing a User', () => {
     expect(response.body).toEqual({
       ...{ id, ...changes, status: 'active', deleted: false },
       ...{ ...NO_DETAILS, registrationNo },
+      ...{ addedBy: BY_ASHA, lastUpdated: UPDATED },
     });
     expect(await list()).toContainEqual(response.body);
   });

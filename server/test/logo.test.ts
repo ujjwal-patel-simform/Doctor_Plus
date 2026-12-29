@@ -131,7 +131,8 @@ describe('a Doctor’s logo', () => {
     const { id, logoVersion } = meera;
     // None of these is edited, and undefined is not sent.
     const unsent = { id: undefined, status: undefined, deleted: undefined, logoVersion: undefined };
-    const details = { ...meera, ...unsent };
+    const history = { addedBy: undefined, lastUpdated: undefined };
+    const details = { ...meera, ...unsent, ...history };
     const { roleId } = (await list()).find((user) => user['id'] === manager)!;
     const edited = await admin.put(`/api/users/${id}`).send({ ...details, roleId }).expect(200);
 

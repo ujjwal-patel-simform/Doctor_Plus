@@ -38,6 +38,12 @@ export interface Role {
   rights: Partial<Record<Module, Action[]>>;
 }
 
+/** Who did something, with their current name. */
+export interface Person {
+  id: string;
+  name: string;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -56,6 +62,10 @@ export interface User {
   clinicAddress: string;
   /** Changes with the logo. Blank for a User without one. */
   logoVersion: string;
+  /** Null when it was not recorded. */
+  addedBy: Person | null;
+  /** When a person last changed the User, and who. Null if nobody has. */
+  lastUpdated: { at: string; by: Person } | null;
 }
 
 type DoctorField =

@@ -24,6 +24,14 @@ export interface User {
   clinicAddress?: string;
   /** Changes each time the logo file does. A User without one has no logo. */
   logoVersion?: string;
+  /** The id of who added them. A User stored before this was recorded has none. */
+  addedById?: string;
+  /**
+   * When and by whom (an id) a person last changed them. The app's own saves
+   * leave both alone, so the record's `updatedAt` cannot stand in for them.
+   */
+  lastUpdatedAt?: string;
+  lastUpdatedById?: string;
 }
 
 export type DoctorDetails = Pick<

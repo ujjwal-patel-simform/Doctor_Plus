@@ -22,10 +22,22 @@ const FIRST_USERS = new Map<
   ['meera', { builtIn: 'doctor', name: 'Dr Meera Shah', registrationNo: 'SAMPLE-101' }],
 ]);
 
-export type NewUser = Required<Omit<User, 'passwordHash' | 'logoVersion' | 'deleted'>>;
+type History = 'addedById' | 'lastUpdatedAt' | 'lastUpdatedById';
 
-/** A User as callers see them. Never holds the password hash. */
-function describe(user: Entity<User>) {
+export type NewUser = Required<Omit<User, 'passwordHash' | 'logoVersion' | 'deleted' | History>>;
+
+/**
+ * A User as callers see them. Never holds the password hash. `all` is every
+ * User, to give the current names of whoever added and last updated them.
+ */
+function describe(user: Entity<User>, all: Entity<User>[]) {
+  const person = (id: string | undefined) => {
+    const found = all.find((other) => other.id === id);
+    return found ? { id: found.id, name: found.name ?? found.username } : null;
+  };
+  const by = person(user.lastUpdatedById);
+  const addedBy = person(user.addedById);
+  const lastUpdated = by && user.lastUpdatedAt ? { at: user.lastUpdatedAt, by } : null;
   const { id, username, name = '', email = '', phone = '', roleId = null } = user;
   const { registrationNo = '', speciality = '', qualification = '', fee = null } = user;
   const { clinicName = '', clinicAddress = '' } = user;
@@ -34,6 +46,7 @@ function describe(user: Entity<User>) {
   return {
     ...{ id, username, name, email, phone, roleId, status, deleted },
     ...{ registrationNo, speciality, qualification, fee, clinicName, clinicAddress, logoVersion },
+    ...{ addedBy, lastUpdated },
   };
 }
 
@@ -118,147 +131,175 @@ export const userService = (
   roles: RoleRepository,
   logos: LogoRepository,
   startingPassword: string,
-) => ({
-  async list() {
-    return (await users.list()).map(describe);
-  },
+  now: () => Date,
+) => {
+  /** Marks a save as made by a person, to go with the fields they changed. */
+  const updatedBy = (editorId: string) => ({
+    lastUpdatedAt: now().toISOString(),
+    lastUpdatedById: editorId,
+  });
 
-  /** Adds a User with the Starting password. The text must already be trimmed. */
-  async add(fields: NewUser) {
-    const passwordHash = await hashPassword(startingPassword);
-    const result = await users.add<Refusal>(
-      (all, allRoles) =>
-        refusal(fields, all, allRoles) ?? { ...toSave(fields, allRoles), passwordHash },
-    );
-    return typeof result === 'object' ? describe(result) : result;
-  },
+  /** The saved User as callers see them. A refusal, or undefined, is passed back. */
+  async function describeSaved<Refused extends string>(result: Entity<User> | Refused | undefined) {
+    return typeof result === 'object' ? describe(result, await users.list()) : result;
+  }
 
-  /**
-   * Replaces a User's details. The text must already be trimmed. `editorId` is
-   * the id of whoever is editing, who cannot change their own Role.
-   * Undefined when there is no such User.
-   */
-  async edit(id: string, fields: UserDetails, editorId: string) {
-    const result = await users.change<Revoked | Refusal | 'own_role'>(id, (user, all, allRoles) => {
-      const lost = revoked(editorId, all, allRoles);
-      if (lost) return lost;
-      if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
-      const others = all.filter((other) => other.id !== id);
-      return refusal(fields, others, allRoles) ?? toSave(fields, allRoles);
-    });
-    return typeof result === 'object' ? describe(result) : result;
-  },
+  return {
+    async list() {
+      const all = await users.list();
+      return all.map((user) => describe(user, all));
+    },
 
-  /**
-   * Disables or enables a User. `editorId` is the id of whoever is doing it,
-   * who cannot disable themselves. Undefined when there is no such User.
-   */
-  async setStatus(id: string, status: NewUser['status'], editorId: string) {
-    const result = await users.change<Revoked | 'own_status'>(id, (_user, all, allRoles) => {
-      const lost = revoked(editorId, all, allRoles);
-      if (lost) return lost;
-      if (id === editorId && status === 'disabled') return 'own_status';
-      return { status };
-    });
-    return typeof result === 'object' ? describe(result) : result;
-  },
+    /** Adds a User with the Starting password. The text must already be trimmed. */
+    async add(fields: NewUser, editorId: string) {
+      const passwordHash = await hashPassword(startingPassword);
+      const result = await users.add<Refusal>(
+        (all, allRoles) =>
+          refusal(fields, all, allRoles) ?? {
+            ...toSave(fields, allRoles),
+            ...updatedBy(editorId),
+            addedById: editorId,
+            passwordHash,
+          },
+      );
+      return describeSaved(result);
+    },
 
-  /**
-   * Marks a User deleted, keeping their record. `editorId` is the id of whoever
-   * is doing it, who cannot delete themselves. Undefined when there is no such
-   * User to delete.
-   */
-  async remove(id: string, editorId: string) {
-    const result = await users.change<Revoked | 'own_delete'>(id, (_user, all, allRoles) => {
-      const lost = revoked(editorId, all, allRoles);
-      if (lost) return lost;
-      if (id === editorId) return 'own_delete';
-      return { deleted: true };
-    });
-    return typeof result === 'object' ? describe(result) : result;
-  },
-
-  /**
-   * Brings back a deleted User as they were. If their Role has been deleted they
-   * need the new one given, and a registration no. if that is Doctor and they
-   * have none. Undefined when there is no such User.
-   */
-  async restore(id: string, chosen: Chosen, editorId: string) {
-    type Result = Revoked | 'role_needed' | 'role_unavailable' | 'registration_required';
-    const result = await users.changeIncludingDeleted<Result>(id, (user, all, allRoles) => {
-      const lost = revoked(editorId, all, allRoles);
-      if (lost) return lost;
-      const kept = roleOf(user, allRoles);
-      if (!user.deleted || (kept && !kept.deleted)) return { deleted: false };
-      if (!chosen.roleId) return 'role_needed';
-      const role = roleOf(chosen, allRoles);
-      if (!role || role.deleted) return 'role_unavailable';
-      const changes = { deleted: false, roleId: role.id };
-      if (!isDoctor(role) || user.registrationNo) return changes;
-      const { registrationNo } = chosen;
-      return registrationNo ? { ...changes, registrationNo } : 'registration_required';
-    });
-    return typeof result === 'object' ? describe(result) : result;
-  },
-
-  /**
-   * Saves a Doctor's logo, replacing any they have. The content decides whether
-   * it is an image. Undefined when there is no such User.
-   */
-  async setLogo(id: string, content: Buffer) {
-    const result = await users.change<'logo_type' | 'not_doctor'>(
-      id,
-      async (user, _all, allRoles) => {
-        if (!imageType(content)) return 'logo_type';
-        if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
-        await logos.save(user.id, content);
-        return { logoVersion: randomUUID() };
-      },
-    );
-    return typeof result === 'object' ? describe(result) : result;
-  },
-
-  /** Undefined when there is no such User. */
-  async removeLogo(id: string) {
-    const result = await users.change<'not_doctor'>(id, async (user, _all, allRoles) => {
-      if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
-      await logos.remove(user.id);
-      return { logoVersion: '' };
-    });
-    return typeof result === 'object' ? describe(result) : result;
-  },
-
-  /** Undefined when there is no such User, or they have no logo. */
-  async logo(id: string) {
-    const user = await users.get(id);
-    if (!user?.logoVersion) return undefined;
-    const content = await logos.read(user.id);
-    const type = content && imageType(content);
-    return type ? { type, content } : undefined;
-  },
-
-  /** Creates the sample Users if there are no Users, and completes any stored without details. */
-  async createFirstUsers() {
-    const builtIn = await roles.list();
-    const details = new Map<string, SampleDetails>();
-    for (const [username, { builtIn: identity, ...sample }] of FIRST_USERS) {
-      const role = builtIn.find((r) => r.builtIn === identity && !r.deleted);
-      details.set(username, {
-        ...sample,
-        email: `${username}@example.com`,
-        ...(role && { roleId: role.id }),
+    /**
+     * Replaces a User's details. The text must already be trimmed. `editorId` is
+     * the id of whoever is editing, who cannot change their own Role.
+     * Undefined when there is no such User.
+     */
+    async edit(id: string, fields: UserDetails, editorId: string) {
+      const result = await users.change<Revoked | Refusal | 'own_role'>(id, (user, all, allRoles) => {
+        const lost = revoked(editorId, all, allRoles);
+        if (lost) return lost;
+        if (id === editorId && user.roleId !== fields.roleId) return 'own_role';
+        const others = all.filter((other) => other.id !== id);
+        return (
+          refusal(fields, others, allRoles) ?? {
+            ...toSave(fields, allRoles),
+            ...updatedBy(editorId),
+          }
+        );
       });
-    }
-    await users.addIfNone(() =>
-      Promise.all(
-        [...FIRST_USERS.keys()].map(async (username) => ({
-          username,
-          passwordHash: await hashPassword(startingPassword),
-        })),
-      ),
-    );
-    await users.addMissingDetails(details);
-  },
-});
+      return describeSaved(result);
+    },
+
+    /**
+     * Disables or enables a User. `editorId` is the id of whoever is doing it,
+     * who cannot disable themselves. Undefined when there is no such User.
+     */
+    async setStatus(id: string, status: NewUser['status'], editorId: string) {
+      const result = await users.change<Revoked | 'own_status'>(id, (_user, all, allRoles) => {
+        const lost = revoked(editorId, all, allRoles);
+        if (lost) return lost;
+        if (id === editorId && status === 'disabled') return 'own_status';
+        return { status, ...updatedBy(editorId) };
+      });
+      return describeSaved(result);
+    },
+
+    /**
+     * Marks a User deleted, keeping their record. `editorId` is the id of whoever
+     * is doing it, who cannot delete themselves. Undefined when there is no such
+     * User to delete.
+     */
+    async remove(id: string, editorId: string) {
+      const result = await users.change<Revoked | 'own_delete'>(id, (_user, all, allRoles) => {
+        const lost = revoked(editorId, all, allRoles);
+        if (lost) return lost;
+        if (id === editorId) return 'own_delete';
+        return { deleted: true, ...updatedBy(editorId) };
+      });
+      return describeSaved(result);
+    },
+
+    /**
+     * Brings back a deleted User as they were. If their Role has been deleted they
+     * need the new one given, and a registration no. if that is Doctor and they
+     * have none. Undefined when there is no such User.
+     */
+    async restore(id: string, chosen: Chosen, editorId: string) {
+      type Result = Revoked | 'role_needed' | 'role_unavailable' | 'registration_required';
+      const result = await users.changeIncludingDeleted<Result>(id, (user, all, allRoles) => {
+        const lost = revoked(editorId, all, allRoles);
+        if (lost) return lost;
+        const kept = roleOf(user, allRoles);
+        // Nothing to restore, so nobody has updated them.
+        if (!user.deleted) return { deleted: false };
+        const restored = { deleted: false, ...updatedBy(editorId) };
+        if (kept && !kept.deleted) return restored;
+        if (!chosen.roleId) return 'role_needed';
+        const role = roleOf(chosen, allRoles);
+        if (!role || role.deleted) return 'role_unavailable';
+        const changes = { ...restored, roleId: role.id };
+        if (!isDoctor(role) || user.registrationNo) return changes;
+        const { registrationNo } = chosen;
+        return registrationNo ? { ...changes, registrationNo } : 'registration_required';
+      });
+      return describeSaved(result);
+    },
+
+    /**
+     * Saves a Doctor's logo, replacing any they have. The content decides whether
+     * it is an image. Undefined when there is no such User.
+     */
+    async setLogo(id: string, content: Buffer, editorId: string) {
+      const result = await users.change<'logo_type' | 'not_doctor'>(
+        id,
+        async (user, _all, allRoles) => {
+          if (!imageType(content)) return 'logo_type';
+          if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
+          await logos.save(user.id, content);
+          return { logoVersion: randomUUID(), ...updatedBy(editorId) };
+        },
+      );
+      return describeSaved(result);
+    },
+
+    /** Undefined when there is no such User. */
+    async removeLogo(id: string, editorId: string) {
+      const result = await users.change<'not_doctor'>(id, async (user, _all, allRoles) => {
+        if (!isDoctor(roleOf(user, allRoles))) return 'not_doctor';
+        await logos.remove(user.id);
+        return { logoVersion: '', ...updatedBy(editorId) };
+      });
+      return describeSaved(result);
+    },
+
+    /** Undefined when there is no such User, or they have no logo. */
+    async logo(id: string) {
+      const user = await users.get(id);
+      if (!user?.logoVersion) return undefined;
+      const content = await logos.read(user.id);
+      const type = content && imageType(content);
+      return type ? { type, content } : undefined;
+    },
+
+    /** Creates the sample Users if there are no Users, and completes any stored without details. */
+    async createFirstUsers() {
+      const builtIn = await roles.list();
+      const details = new Map<string, SampleDetails>();
+      for (const [username, { builtIn: identity, ...sample }] of FIRST_USERS) {
+        const role = builtIn.find((r) => r.builtIn === identity && !r.deleted);
+        details.set(username, {
+          ...sample,
+          email: `${username}@example.com`,
+          ...(role && { roleId: role.id }),
+        });
+      }
+      await users.addIfNone(() =>
+        Promise.all(
+          [...FIRST_USERS.keys()].map(async (username) => ({
+            username,
+            passwordHash: await hashPassword(startingPassword),
+          })),
+        ),
+      );
+      await users.addMissingDetails(details);
+    },
+  };
+};
 
 export type UserService = ReturnType<typeof userService>;

@@ -12,6 +12,11 @@ const role = (id: string, name: string, deleted = false, builtIn: BuiltIn | null
   ...{ id, name, deleted },
   ...{ builtIn, rights: {} },
 });
+const ASHA = { id: 'admin', name: 'Asha Admin' };
+const DR_MEERA = { id: 'meera', name: 'Dr Meera Shah' };
+/** Midday, so that it is the same date wherever the tests run. */
+const changed = (day: string, by = ASHA) => ({ at: `2026-12-${day}T12:00:00.000Z`, by });
+
 /** The built-in Doctor Role is here under another name. */
 const ROLES = [
   role('r1', 'Admin'),
@@ -185,7 +190,71 @@ describe('Users page', () => {
     );
     expect(document.title).toBe('Users - Doctor+');
     expect(app.all('thead th').map((cell) => cell.textContent!.trim())).toEqual(
-      'Name Username Email Phone Role Status Actions'.split(' '),
+      [
+        ...['Name', 'Username', 'Email', 'Phone', 'Role', 'Status'],
+        ...['Added by', 'Last updated', 'Actions'],
+      ],
+    );
+  });
+
+  /** What each row shows under "Added by" and "Last updated". */
+  const history = (app: { all: (selector: string) => Element[] }) =>
+    app
+      .all('tbody tr')
+      .map((row) =>
+        ['Added by', 'Last updated'].map((column) =>
+          row.querySelector(`td[data-label="${column}"]`)!.textContent!.trim(),
+        ),
+      );
+  const NISHA_HISTORY = { addedBy: DR_MEERA, lastUpdated: changed('09', DR_MEERA) };
+
+  it('shows who added each User, and when and by whom they were last updated', async () => {
+    const app = await open('/users', undefined, [
+      { ...USERS[0], addedBy: null, lastUpdated: null },
+      { ...USERS[1], ...NISHA_HISTORY, lastUpdated: changed('29', DR_MEERA) },
+    ]);
+
+    await app.shows(() =>
+      expect(history(app)).toEqual([
+        ['—', '—'],
+        ['Dr Meera Shah', '29 Dec 2026, Dr Meera Shah'],
+      ]),
+    );
+  });
+
+  it('shows them for deleted Users too', async () => {
+    const gone = { ...user('Gita Sen', 'gita', 'r3'), ...NISHA_HISTORY, deleted: true };
+    const app = await open('/users', undefined, [...USERS, gone]);
+
+    await app.shows(() =>
+      expect(app.element.querySelector('.deleted .history')?.textContent?.trim()).toBe(
+        'Added by Dr Meera Shah · Last updated 9 Dec 2026, Dr Meera Shah',
+      ),
+    );
+  });
+
+  it('shows a new name wherever that person is named', async () => {
+    const app = await open('/users', undefined, [
+      USERS[0]!,
+      { ...USERS[1], addedBy: ASHA, lastUpdated: changed('09') },
+    ]);
+    await app.openEdit('Asha Admin');
+    app.fill({ Name: 'Asha Rao' });
+
+    app.save();
+
+    const renamed = { id: 'admin', name: 'Asha Rao' };
+    (await app.edited()).flush({
+      ...USERS[0],
+      name: 'Asha Rao',
+      addedBy: null,
+      lastUpdated: changed('29', renamed),
+    });
+    await app.shows(() =>
+      expect(history(app)).toEqual([
+        ['—', '29 Dec 2026, Asha Rao'],
+        ['Asha Rao', '9 Dec 2026, Asha Rao'],
+      ]),
     );
   });
 
@@ -689,8 +758,9 @@ describe('Users page', () => {
       const request = await app.edited();
       expect(request.request.url).toBe('/api/users/ravi/status');
       expect(request.request.body).toEqual({ status: after });
-      request.flush({ ...user(name, 'ravi', 'r3', after) });
+      request.flush({ ...user(name, 'ravi', 'r3', after), lastUpdated: changed('29') });
       await app.shows(() => expect(app.rows()[2]![5]).toBe(shown));
+      expect(history(app)[2]).toEqual(['—', '29 Dec 2026, Asha Admin']);
       expect(statusButton(app, `${next} ${name}`)).toBe(pressed);
       expect(document.activeElement).toBe(pressed);
       expect(app.element.querySelector('[role="status"]')?.textContent?.trim()).toBe(message);

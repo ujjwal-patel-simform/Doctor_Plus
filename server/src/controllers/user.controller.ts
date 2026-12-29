@@ -53,7 +53,8 @@ export const userController = (service: UserService) => {
 
   const add: RequestHandler = async (_req, res) => {
     const { body } = res.locals['input'] as NewUserInput;
-    send(res, await service.add(body), 201);
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.add(body, editor.id), 201);
   };
 
   const edit: RequestHandler = async (_req, res) => {
@@ -82,12 +83,14 @@ export const userController = (service: UserService) => {
 
   const setLogo: RequestHandler = async (_req, res) => {
     const { params, body } = res.locals['input'] as LogoInput;
-    send(res, await service.setLogo(params.userId, body));
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.setLogo(params.userId, body, editor.id));
   };
 
   const removeLogo: RequestHandler = async (_req, res) => {
     const { params } = res.locals['input'] as UserInput;
-    send(res, await service.removeLogo(params.userId));
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.removeLogo(params.userId, editor.id));
   };
 
   const logo: RequestHandler = async (_req, res) => {
