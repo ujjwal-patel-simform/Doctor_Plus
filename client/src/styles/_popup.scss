@@ -1,0 +1,81 @@
+// A form in a popup: a heading, fields that scroll, and buttons always in view.
+
+@use 'tokens' as t;
+
+@mixin popup {
+  dialog {
+    width: min(640px, calc(100vw - 32px));
+    max-width: none;
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: t.$radius-card;
+    background: var(--bg);
+    color: var(--ink);
+
+    &[open] {
+      display: flex;
+      flex-direction: column;
+    }
+
+    &::backdrop {
+      background: rgb(3 20 25 / 0.55);
+    }
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  h2 {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  // Two columns where there is room, one on a phone.
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+    gap: 14px;
+    min-height: 0;
+    padding: 18px;
+    overflow-y: auto;
+  }
+
+  .actions {
+    padding: 12px 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  // The whole screen on a phone.
+  @media (max-width: 600px) {
+    dialog {
+      width: 100vw;
+      height: 100dvh;
+      max-height: none;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+    }
+
+    form {
+      flex: 1;
+    }
+
+    .fields {
+      flex: 1;
+      align-content: start;
+    }
+  }
+}

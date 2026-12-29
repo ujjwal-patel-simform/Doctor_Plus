@@ -1,0 +1,48 @@
+<header>
+  <h1>Disease master</h1>
+  @if (mayAdd()) {
+  <button #opener type="button" class="btn" (click)="add()">Add disease</button>
+  }
+</header>
+<p class="done" role="status">{{ done() }}</p>
+@if (adding()) {
+<app-disease-form [categories]="categories()" (added)="added($event)" (closed)="close()" />
+}
+@if (diseases(); as all) {
+@if (!all.length) {
+<p class="muted">No diseases yet.</p>
+} @else {
+<div class="search">
+  <label for="disease-search">Search by name or category</label>
+  <input
+    id="disease-search"
+    type="search"
+    autocomplete="off"
+    [value]="search()"
+    (input)="search.set($any($event.target).value)"
+  />
+</div>
+<!-- Always here, so that a search matching nothing is announced. -->
+<p class="muted" role="status">{{ listed().length ? '' : 'No disease matches your search.' }}</p>
+@if (listed().length) {
+<table>
+  <thead>
+    <tr>
+      <th scope="col">Name</th>
+      <th scope="col">Category</th>
+      <th scope="col">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (disease of listed(); track disease.id) {
+    <tr>
+      <th scope="row">{{ disease.name }}</th>
+      <td data-label="Category">{{ disease.category }}</td>
+      <td data-label="Status">{{ disease.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
+    </tr>
+    }
+  </tbody>
+</table>
+}
+}
+}

@@ -35,6 +35,13 @@ export class Shell {
         icon: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4',
       });
     }
+    if (this.current.session()?.rights['disease-master'].includes('view')) {
+      items.push({
+        path: '/disease-master',
+        label: 'Disease master',
+        icon: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z',
+      });
+    }
     return items;
   });
 

@@ -1,4 +1,5 @@
 import express, { type Express } from 'express';
+import { diseaseController } from './controllers/disease.controller.js';
 import { healthController } from './controllers/health.controller.js';
 import { roleController } from './controllers/role.controller.js';
 import { sessionController } from './controllers/session.controller.js';
@@ -6,16 +7,19 @@ import { userController } from './controllers/user.controller.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requireRight } from './middleware/require-right.js';
 import { requireSession } from './middleware/require-session.js';
+import { diseaseRepository } from './repositories/disease.repository.js';
 import { healthRepository } from './repositories/health.repository.js';
 import type { Store } from './repositories/json-store.js';
 import { logoRepository } from './repositories/logo.repository.js';
 import { roleRepository } from './repositories/role.repository.js';
 import { sessionRepository } from './repositories/session.repository.js';
 import { userRepository } from './repositories/user.repository.js';
+import { diseaseRoutes } from './routes/disease.routes.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { roleRoutes } from './routes/role.routes.js';
 import { sessionRoutes } from './routes/session.routes.js';
 import { userRoutes } from './routes/user.routes.js';
+import { diseaseService } from './services/disease.service.js';
 import { healthService } from './services/health.service.js';
 import { roleService } from './services/role.service.js';
 import { sessionService } from './services/session.service.js';
@@ -29,7 +33,7 @@ export interface AppOptions {
 }
 
 export async function createApp(
-  store: Store<'users' | 'sessions' | 'roles'>,
+  store: Store<'users' | 'sessions' | 'roles' | 'diseases'>,
   { startingPassword, production, now }: AppOptions,
 ): Promise<Express> {
   if (!startingPassword) {
@@ -52,6 +56,11 @@ export async function createApp(
   app.use('/api', requireSession(sessions));
   app.use('/api/roles', requireRight('view', 'roles'), roleRoutes(roleController(rolesService)));
   app.use('/api/users', requireRight('view', 'users'), userRoutes(userController(usersService)));
+  app.use(
+    '/api/diseases',
+    requireRight('view', 'disease-master'),
+    diseaseRoutes(diseaseController(diseaseService(diseaseRepository(store)))),
+  );
   app.use(notFound);
   app.use(errorHandler);
   return app;

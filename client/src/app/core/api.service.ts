@@ -93,6 +93,18 @@ export interface RestoreChoice {
   registrationNo?: string;
 }
 
+export interface Disease {
+  id: string;
+  name: string;
+  category: string;
+  status: 'active' | 'inactive';
+  /** A deleted Disease is kept, and can be restored. */
+  deleted: boolean;
+}
+
+/** What is filled in to add a Disease. The server checks it. */
+export type NewDisease = Pick<Disease, 'name' | 'category' | 'status'>;
+
 export interface Health {
   status: 'ok' | 'degraded';
   storage: 'ok' | 'error';
@@ -196,6 +208,14 @@ export class ApiService {
 
   removeLogo(userId: string): Observable<User> {
     return this.http.delete<User>(`/api/users/${userId}/logo`, shownByCaller());
+  }
+
+  diseases(): Observable<{ diseases: Disease[] }> {
+    return this.http.get<{ diseases: Disease[] }>('/api/diseases');
+  }
+
+  addDisease(disease: NewDisease): Observable<Disease> {
+    return this.http.post<Disease>('/api/diseases', disease, shownByCaller());
   }
 
   signOut(): Observable<void> {
