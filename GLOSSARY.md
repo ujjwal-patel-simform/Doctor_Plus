@@ -12,6 +12,18 @@ _Avoid_: Tenant, branch
 A person with one login to Doctor+, who may belong to several Clinics.
 _Avoid_: Account
 
+**Disabled User**:
+A User who is kept but cannot sign in or do anything until they are enabled again, by an Admin or, for a Manager, by the Doctor who added them.
+_Avoid_: Inactive, blocked
+
+**Deleted User**:
+A User who has been removed from use but is kept so that past records still show them. An Admin can restore them, and for a Manager so can the Doctor who added them.
+_Avoid_: Archived, removed
+
+**Starting password**:
+The password a User is given when their login is created, currently the same for every User.
+_Avoid_: Default password, common password
+
 **Membership**:
 A User's place in one Clinic, carrying the role they hold there. The same User can hold different roles in different Clinics.
 
@@ -22,6 +34,26 @@ _Avoid_: Super admin
 **Admin**:
 A person who manages one Clinic's users, roles and setup, and can see but not change its clinical records.
 _Avoid_: Super admin, owner
+
+**Role**:
+A named set of rights that a User holds. Admin decides what each Role may view, add, edit and delete in each Module. A deleted Role can no longer be given to anyone, but is kept so that past records still show it.
+
+**Module**:
+A part of Doctor+ that a Role can be given rights to, such as Patients or Prescriptions.
+_Avoid_: Screen, page
+
+**Doctor**:
+The Role that treats Patients, and the only one that can write prescriptions.
+
+**Registration no.**:
+The number a Doctor is registered to practise under. Every Doctor has one.
+
+**Fee**:
+The amount a Doctor charges, recorded on the Doctor. It may be zero or left blank.
+
+**Manager**:
+The Role that works a clinic's front desk, including adding Patients. A Manager is added by an Admin or by a Doctor. A Doctor can change only the Managers they added; an Admin can change any.
+_Avoid_: Receptionist
 
 **Patient**:
 A person a clinic treats, recorded by that clinic and having no login. The same person treated at two clinics is two patients. A Patient's history is visible to every Doctor in that Clinic.
