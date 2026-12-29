@@ -1,0 +1,214 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Express } from 'express';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { tempDir } from './temp-dir.js';
+import { appOn, PASSWORD } from './test-app.js';
+
+type Row = Record<string, unknown>;
+
+async function signedIn(app: Express, username: string) {
+  const agent = request.agent(app);
+  await agent.post('/api/session').send({ username, password: PASSWORD }).expect(200);
+  return agent;
+}
+
+async function setUp(dir?: string) {
+  const app = await appOn(dir ?? (await tempDir()));
+  const admin = await signedIn(app, 'admin');
+  const roles = (await admin.get('/api/roles')).body.roles as { id: string; name: string }[];
+  const roleId = (name: string) => roles.find((role) => role.name === name)!.id;
+  const list = async () => (await admin.get('/api/users')).body.users as Row[];
+  const nurse = {
+    name: 'Nisha Rao',
+    username: 'nisha',
+    email: 'nisha@example.com',
+    phone: '555-0140',
+    roleId: roleId('Manager'),
+    status: 'active',
+  };
+  const add = (changes: Row = {}) => admin.post('/api/users').send({ ...nurse, ...changes });
+  return { app, admin, roleId, list, nurse, add };
+}
+
+describe('listing Users', () => {
+  it('lists the sample Users with their names and emails, as active', async () => {
+    const { list, roleId } = await setUp();
+
+    expect(await list()).toEqual(
+      [
+        ['Asha Admin', 'admin', 'Admin'],
+        ['Nisha Manager', 'manager', 'Manager'],
+        ['Dr Meera Shah', 'meera', 'Doctor'],
+      ].map(([name, username, role]) => ({
+        id: expect.any(String),
+        name,
+        username,
+        email: `${username}@example.com`,
+        phone: '',
+        roleId: roleId(role!),
+        status: 'active',
+      })),
+    );
+  });
+
+  it('gives sample Users in an existing data folder names and emails, keeping stored ones', async () => {
+    const dir = await tempDir();
+    await appOn(dir);
+    const path = join(dir, 'users.json');
+    const rows = JSON.parse(await readFile(path, 'utf8')) as Row[];
+    const old = rows.map(({ id, createdAt, updatedAt, username, passwordHash, roleId }) => ({
+      ...{ id, createdAt, updatedAt, username, passwordHash, roleId },
+      ...(username === 'meera' ? { name: 'Meera S', email: 'ms@example.com' } : {}),
+    }));
+    await writeFile(path, JSON.stringify(old));
+
+    const { list } = await setUp(dir);
+
+    expect((await list()).map(({ name, email, status }) => [name, email, status])).toEqual([
+      ['Asha Admin', 'admin@example.com', 'active'],
+      ['Nisha Manager', 'manager@example.com', 'active'],
+      ['Meera S', 'ms@example.com', 'active'],
+    ]);
+  });
+});
+
+describe('adding a User', () => {
+  it('saves the User, trimmed, and answers with them', async () => {
+    const { add, list, nurse } = await setUp();
+
+    const response = await add({ name: '  Nisha Rao ', username: ' nisha ' });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({ id: expect.any(String), ...nurse });
+    expect(await list()).toContainEqual(response.body);
+  });
+
+  it('makes the User active, with no phone, unless told otherwise', async () => {
+    const { add } = await setUp();
+
+    const response = await add({ phone: undefined, status: undefined });
+
+    expect(response.body).toMatchObject({ phone: '', status: 'active' });
+  });
+
+  it('lets the new User sign in with the Starting password, with their Role’s rights', async () => {
+    const { add, app } = await setUp();
+    await add().expect(201);
+
+    const response = await request(app)
+      .post('/api/session')
+      .send({ username: 'nisha', password: PASSWORD });
+
+    expect(response.status).toBe(200);
+    expect(response.body.role.name).toBe('Manager');
+    expect(response.body.rights.patients).toEqual(['view', 'add', 'edit']);
+  });
+
+  it.each([
+    ['name', '  ', 'Enter a name.'],
+    ['name', undefined, 'Enter a name.'],
+    ['name', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['username', '', 'Enter a username.'],
+    ['username', 'ni sha', 'A username cannot contain spaces.'],
+    ['username', 'a'.repeat(51), 'Use 50 characters or fewer.'],
+    ['email', '', 'Enter an email address.'],
+    ['email', 'nisha.example.com', 'Enter a valid email address.'],
+    ['email', `${'a'.repeat(250)}@example.com`, 'Use 254 characters or fewer.'],
+    ['phone', '5'.repeat(31), 'Use 30 characters or fewer.'],
+    ['roleId', '', 'Choose a Role.'],
+    ['roleId', undefined, 'Choose a Role.'],
+    ['status', 'asleep', 'Choose active or disabled.'],
+  ])('refuses the %s %j', async (field, value, message) => {
+    const { add, list } = await setUp();
+
+    const response = await add({ [field]: value });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toContainEqual({ field: `body.${field}`, message });
+    expect(await list()).toHaveLength(3);
+  });
+
+  it.each([
+    [{ username: 'MEERA' }, 'username_taken', 'That username is already used.'],
+    [{ email: 'Meera@Example.com' }, 'email_taken', 'That email is already used.'],
+  ])('refuses %j, which differs only in capitals', async (changes, code, message) => {
+    const { add, list } = await setUp();
+
+    const response = await add(changes);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({ error: { code, message } });
+    expect(await list()).toHaveLength(3);
+  });
+
+  it('adds one User when the same one is sent twice at once', async () => {
+    const { add, list } = await setUp();
+
+    const responses = await Promise.all([add(), add()]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    expect(await list()).toHaveLength(4);
+  });
+
+  it('refuses a Role that does not exist or is deleted', async () => {
+    const { add, admin } = await setUp();
+    const { body: role } = await admin.post('/api/roles').send({ name: 'Nurse' });
+    await admin.delete(`/api/roles/${role.id}`).expect(200);
+
+    for (const roleId of ['made-up', role.id]) {
+      const response = await add({ roleId });
+
+      expect(response.status).toBe(409);
+      expect(response.body.error).toEqual({
+        code: 'role_unavailable',
+        message: 'That Role is not available. Choose another.',
+      });
+    }
+  });
+});
+
+describe('a User added as disabled', () => {
+  const signIn = (app: Express, password: string) =>
+    request(app).post('/api/session').send({ username: 'nisha', password });
+
+  it('is told the login is disabled, and only with the correct password', async () => {
+    const { add, app } = await setUp();
+    await add({ status: 'disabled' }).expect(201);
+
+    const right = await signIn(app, PASSWORD);
+    const wrong = await signIn(app, 'wrong');
+
+    expect(right.status).toBe(403);
+    expect(right.body).toEqual({
+      error: { code: 'login_disabled', message: 'This login is disabled. Ask the admin.' },
+    });
+    expect(right.get('Set-Cookie')).toBeUndefined();
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.error.code).toBe('invalid_credentials');
+  });
+});
+
+describe('who may use Users', () => {
+  it.each(['manager', 'meera'])('refuses %s', async (username) => {
+    const { app, list, nurse } = await setUp();
+    const agent = await signedIn(app, username);
+
+    for (const response of [
+      await agent.get('/api/users'),
+      await agent.post('/api/users').send(nurse),
+    ]) {
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe('forbidden');
+    }
+    expect(await list()).toHaveLength(3);
+  });
+
+  it('refuses a request without a session', async () => {
+    const { app, nurse } = await setUp();
+
+    await request(app).get('/api/users').expect(401);
+    await request(app).post('/api/users').send(nurse).expect(401);
+  });
+});

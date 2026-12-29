@@ -1,9 +1,10 @@
 import { Routes } from '@angular/router';
-import { mayViewRoles, signedIn, signedOut } from './core/session.guards';
+import { mayView, signedIn, signedOut } from './core/session.guards';
 import { Shell } from './layout/shell/shell';
 import { Login } from './pages/login/login';
 import { Roles } from './pages/roles/roles';
 import { Status } from './pages/status/status';
+import { Users } from './pages/users/users';
 
 export const routes: Routes = [
   { path: 'login', component: Login, title: 'Sign in - Doctor+', canActivate: [signedOut] },
@@ -14,7 +15,8 @@ export const routes: Routes = [
     canActivateChild: [signedIn],
     children: [
       { path: '', component: Status, title: 'System status - Doctor+' },
-      { path: 'roles', component: Roles, title: 'Roles - Doctor+', canActivate: [mayViewRoles] },
+      { path: 'users', component: Users, title: 'Users - Doctor+', canActivate: [mayView('users')] },
+      { path: 'roles', component: Roles, title: 'Roles - Doctor+', canActivate: [mayView('roles')] },
     ],
   },
   { path: '**', redirectTo: '' },

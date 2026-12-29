@@ -10,6 +10,7 @@ import { Logo } from '../../shared/logo/logo';
 const REFUSALS = new Map<unknown, string>([
   ['invalid_credentials', 'Wrong username or password.'],
   ['too_many_attempts', 'Too many attempts. Try again in 15 minutes.'],
+  ['login_disabled', 'This login is disabled. Ask the admin.'],
 ]);
 
 @Component({

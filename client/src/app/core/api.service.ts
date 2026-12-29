@@ -37,6 +37,19 @@ export interface Role {
   rights: Partial<Record<Module, Action[]>>;
 }
 
+export interface User {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  phone: string;
+  roleId: string | null;
+  status: 'active' | 'disabled';
+}
+
+/** What Admin fills in to add a User. The server checks it. */
+export type NewUser = Record<'name' | 'username' | 'email' | 'phone' | 'roleId' | 'status', string>;
+
 export interface Health {
   status: 'ok' | 'degraded';
   storage: 'ok' | 'error';
@@ -88,6 +101,15 @@ export class ApiService {
   /** Replaces the four actions of one Role and Module. */
   setRights(roleId: string, module: Module, actions: Action[]): Observable<Role> {
     return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, { actions });
+  }
+
+  users(): Observable<{ users: User[] }> {
+    return this.http.get<{ users: User[] }>('/api/users');
+  }
+
+  /** The new User signs in with the Starting password. */
+  addUser(user: NewUser): Observable<User> {
+    return this.http.post<User>('/api/users', user, shownByCaller());
   }
 
   signOut(): Observable<void> {

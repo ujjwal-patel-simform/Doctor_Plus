@@ -19,6 +19,12 @@ export const sessionController = (service: SessionService, production: boolean) 
       });
       return;
     }
+    if (session === 'disabled') {
+      res.status(403).json({
+        error: { code: 'login_disabled', message: 'This login is disabled. Ask the admin.' },
+      });
+      return;
+    }
     if (!session) {
       res.status(401).json({
         error: { code: 'invalid_credentials', message: 'Wrong username or password.' },

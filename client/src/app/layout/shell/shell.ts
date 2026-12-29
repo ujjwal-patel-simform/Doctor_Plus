@@ -21,6 +21,13 @@ export class Shell {
     const items: NavItem[] = [
       { path: '/', label: 'System status', icon: 'M4 20V11M10 20V4M16 20v-7M21 20H3' },
     ];
+    if (this.current.session()?.rights.users.includes('view')) {
+      items.push({
+        path: '/users',
+        label: 'Users',
+        icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3a4 4 0 0 1 0 8M18 15c2.500.7 4 2.800 4 6',
+      });
+    }
     if (this.current.session()?.rights.roles.includes('view')) {
       items.push({
         path: '/roles',

@@ -1,0 +1,132 @@
+<header>
+  <h1>Users</h1>
+  @if (!adding()) {
+  <button #opener type="button" class="btn" (click)="open()">Add user</button>
+  }
+</header>
+<p class="added" role="status">
+  @if (added(); as name) { {{ name }} was added. }
+</p>
+@if (adding()) {
+<!-- The server checks every field, so that each message is beside its field. -->
+<form #form novalidate aria-labelledby="add-user" (submit)="save($event)">
+  <h2 id="add-user">Add a user</h2>
+  <div>
+    <label for="user-name">Name</label>
+    <input
+      id="user-name"
+      name="name"
+      maxlength="100"
+      autocomplete="off"
+      [attr.aria-invalid]="errors().name ? 'true' : null"
+      [attr.aria-describedby]="errors().name ? 'user-name-error' : null"
+    />
+    @if (errors().name; as message) {
+    <p id="user-name-error" class="error" role="alert">{{ message }}</p>
+    }
+  </div>
+  <div>
+    <label for="user-username">Username</label>
+    <input
+      id="user-username"
+      name="username"
+      maxlength="50"
+      autocomplete="off"
+      autocapitalize="none"
+      spellcheck="false"
+      [attr.aria-invalid]="errors().username ? 'true' : null"
+      [attr.aria-describedby]="errors().username ? 'user-username-error' : null"
+    />
+    @if (errors().username; as message) {
+    <p id="user-username-error" class="error" role="alert">{{ message }}</p>
+    }
+  </div>
+  <div>
+    <label for="user-email">Email</label>
+    <input
+      id="user-email"
+      name="email"
+      type="email"
+      maxlength="254"
+      autocomplete="off"
+      [attr.aria-invalid]="errors().email ? 'true' : null"
+      [attr.aria-describedby]="errors().email ? 'user-email-error' : null"
+    />
+    @if (errors().email; as message) {
+    <p id="user-email-error" class="error" role="alert">{{ message }}</p>
+    }
+  </div>
+  <div>
+    <label for="user-phone">Phone <span class="muted">(optional)</span></label>
+    <input
+      id="user-phone"
+      name="phone"
+      type="tel"
+      maxlength="30"
+      autocomplete="off"
+      [attr.aria-invalid]="errors().phone ? 'true' : null"
+      [attr.aria-describedby]="errors().phone ? 'user-phone-error' : null"
+    />
+    @if (errors().phone; as message) {
+    <p id="user-phone-error" class="error" role="alert">{{ message }}</p>
+    }
+  </div>
+  <div>
+    <label for="user-role">Role</label>
+    <select
+      id="user-role"
+      name="roleId"
+      [attr.aria-invalid]="errors().roleId ? 'true' : null"
+      [attr.aria-describedby]="errors().roleId ? 'user-role-error' : null"
+    >
+      <option value="">Choose a Role</option>
+      @for (role of choices(); track role.id) {
+      <option [value]="role.id">{{ role.name }}</option>
+      }
+    </select>
+    @if (errors().roleId; as message) {
+    <p id="user-role-error" class="error" role="alert">{{ message }}</p>
+    }
+  </div>
+  <div>
+    <label for="user-status">Status</label>
+    <select id="user-status" name="status">
+      <option value="active">Active</option>
+      <option value="disabled">Disabled</option>
+    </select>
+  </div>
+  @if (errors().form; as message) {
+  <p class="error whole" role="alert">{{ message }}</p>
+  }
+  <div class="actions">
+    <button type="submit" class="btn save" [disabled]="saving()">Save user</button>
+    <button type="button" class="btn" [disabled]="saving()" (click)="close()">Cancel</button>
+  </div>
+</form>
+}
+@if (users().length) {
+<table>
+  <thead>
+    <tr>
+      <th scope="col">Name</th>
+      <th scope="col">Username</th>
+      <th scope="col">Email</th>
+      <th scope="col">Phone</th>
+      <th scope="col">Role</th>
+      <th scope="col">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (user of users(); track user.id) {
+    <tr>
+      <th scope="row">{{ user.name }}</th>
+      <td data-label="Username">{{ user.username }}</td>
+      <td data-label="Email">{{ user.email }}</td>
+      <td data-label="Phone">{{ user.phone }}</td>
+      <td data-label="Role">{{ roleName(user) }}</td>
+      <td data-label="Status">{{ user.status === 'disabled' ? 'Disabled' : 'Active' }}</td>
+    </tr>
+    }
+  </tbody>
+</table>
+}

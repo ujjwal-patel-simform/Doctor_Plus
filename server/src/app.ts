@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import { healthController } from './controllers/health.controller.js';
 import { roleController } from './controllers/role.controller.js';
 import { sessionController } from './controllers/session.controller.js';
+import { userController } from './controllers/user.controller.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { requireRight } from './middleware/require-right.js';
 import { requireSession } from './middleware/require-session.js';
@@ -13,6 +14,7 @@ import { userRepository } from './repositories/user.repository.js';
 import { healthRoutes } from './routes/health.routes.js';
 import { roleRoutes } from './routes/role.routes.js';
 import { sessionRoutes } from './routes/session.routes.js';
+import { userRoutes } from './routes/user.routes.js';
 import { healthService } from './services/health.service.js';
 import { roleService } from './services/role.service.js';
 import { sessionService } from './services/session.service.js';
@@ -36,7 +38,8 @@ export async function createApp(
   const roles = roleRepository(store);
   const rolesService = roleService(roles);
   await rolesService.createBuiltInRoles();
-  if (!production) await userService(users, roles).createFirstUsers(startingPassword);
+  const usersService = userService(users, roles, startingPassword);
+  if (!production) await usersService.createFirstUsers();
   const sessions = await sessionService(users, roles, sessionRepository(store), now);
 
   const app = express();
@@ -47,6 +50,7 @@ export async function createApp(
   // Everything below needs a session. Add new routes after this line.
   app.use('/api', requireSession(sessions));
   app.use('/api/roles', requireRight('view', 'roles'), roleRoutes(roleController(rolesService)));
+  app.use('/api/users', requireRight('view', 'users'), userRoutes(userController(usersService)));
   app.use(notFound);
   app.use(errorHandler);
   return app;

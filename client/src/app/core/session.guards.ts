@@ -27,8 +27,10 @@ export const signedOut: CanActivateFn = () => {
   return readSession().pipe(map((session) => (session ? home : true)));
 };
 
-/** For the Roles page. Others are sent to System status. */
-export const mayViewRoles: CanActivateFn = () => {
-  const home = inject(Router).parseUrl('/');
-  return readSession().pipe(map((session) => !!session?.rights.roles.includes('view') || home));
-};
+/** For a page that only Admin may open. Others are sent to System status. */
+export const mayView =
+  (area: 'users' | 'roles'): CanActivateFn =>
+  () => {
+    const home = inject(Router).parseUrl('/');
+    return readSession().pipe(map((session) => !!session?.rights[area].includes('view') || home));
+  };

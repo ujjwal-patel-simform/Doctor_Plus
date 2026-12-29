@@ -179,6 +179,23 @@ describe('signing in', () => {
     expect(app.submitButton()?.disabled).toBe(false);
   });
 
+  it('says in the form that the login is disabled', async () => {
+    const app = await open('/login');
+    await app.signedOut();
+    await app.onLoginPage();
+    const message = 'This login is disabled. Ask the admin.';
+
+    (await app.submit('nisha', 'secret')).flush(
+      { error: { code: 'login_disabled', message } },
+      { status: 403, statusText: 'Forbidden' },
+    );
+
+    await app.shows(() =>
+      expect(app.find('form [role="alert"]')?.textContent?.trim()).toBe(message),
+    );
+    expect(app.find('.toast')).toBeNull();
+  });
+
   it('says in the form that there were too many attempts', async () => {
     const app = await open('/login');
     await app.signedOut();

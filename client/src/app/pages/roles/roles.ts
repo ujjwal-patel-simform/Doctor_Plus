@@ -10,7 +10,7 @@ import {
   viewChildren,
 } from '@angular/core';
 import { ACTIONS, Action, ApiService, MODULES, Module, Role } from '../../core/api.service';
-import { messageFor } from '../../core/error.interceptor';
+import { detailsOf, messageFor } from '../../core/error.interceptor';
 
 const LABELS: Record<Module, string> = {
   dashboard: 'Dashboard',
@@ -26,10 +26,7 @@ const LABELS: Record<Module, string> = {
 };
 
 /** A refused name says what is wrong with it in its first detail. */
-function reason(error: HttpErrorResponse): string {
-  const body = error.error as { error?: { details?: { message: string }[] } } | null;
-  return body?.error?.details?.[0]?.message ?? messageFor(error);
-}
+const reason = (error: HttpErrorResponse) => detailsOf(error)[0]?.message ?? messageFor(error);
 
 @Component({
   selector: 'app-roles',

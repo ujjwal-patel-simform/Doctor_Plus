@@ -6,7 +6,12 @@ import { SESSION_URL, SHOWN_BY_CALLER } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
 /** Not being signed in, and a refused sign-in, are shown by the login page. */
-const QUIET = new Set<unknown>(['unauthenticated', 'invalid_credentials', 'too_many_attempts']);
+const QUIET = new Set<unknown>([
+  'unauthenticated',
+  'invalid_credentials',
+  'too_many_attempts',
+  'login_disabled',
+]);
 
 /**
  * Shows failed requests to the user, and sends them to the login page when their
@@ -39,6 +44,12 @@ export function codeOf(error: HttpErrorResponse): unknown {
   return apiError(error)?.code;
 }
 
+/** What is wrong with each part of a request that was not valid. */
+export function detailsOf(error: HttpErrorResponse): { field: string; message: string }[] {
+  return apiError(error)?.details ?? [];
+}
+
 function apiError(error: HttpErrorResponse) {
-  return (error.error as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  type ApiError = { code?: unknown; message?: unknown; details?: ReturnType<typeof detailsOf> };
+  return (error.error as { error?: ApiError } | null)?.error;
 }

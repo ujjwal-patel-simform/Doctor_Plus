@@ -1,0 +1,152 @@
+@use '../../../styles/tokens' as t;
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.added:not(:empty) {
+  margin-top: 8px;
+  color: var(--ok);
+  font-weight: 600;
+}
+
+// Two columns where there is room, one on a phone.
+form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 14px;
+  max-width: 640px;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: t.$radius-card;
+}
+
+h2,
+.whole,
+.actions {
+  grid-column: 1 / -1;
+}
+
+h2 {
+  margin: 0;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+input,
+select {
+  width: 100%;
+  min-height: t.$tap;
+  padding: 9px 12px;
+  border: 1px solid var(--input-line);
+  border-radius: t.$radius;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+
+  &[aria-invalid] {
+    border-color: var(--hot);
+  }
+}
+
+.error {
+  margin-top: 4px;
+  color: var(--hot);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .save {
+    border-color: var(--act);
+    background: var(--act);
+    color: t.$on-field;
+
+    &:hover:enabled {
+      background: var(--field);
+    }
+  }
+
+  .btn:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+}
+
+table {
+  width: 100%;
+  margin-top: 22px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+th,
+td {
+  padding: 10px 10px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+thead th {
+  border-bottom-width: 2px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+// Six columns do not fit beside the sidebar on a narrow screen, so each User
+// becomes a block, with every value labelled.
+@media (max-width: 1100px) {
+  table,
+  tbody,
+  tr,
+  th,
+  td {
+    display: block;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  th,
+  td {
+    padding: 2px 0;
+    border: 0;
+  }
+
+  td {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+
+    &::before {
+      content: attr(data-label);
+      color: var(--mut);
+      font-size: 14px;
+    }
+
+    &:empty {
+      display: none;
+    }
+  }
+}

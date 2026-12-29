@@ -37,8 +37,9 @@ export async function sessionService(
 
   return {
     /**
-     * Returns 'blocked' after too many failures for this username, and undefined
-     * when the username or password is wrong.
+     * Returns 'blocked' after too many failures for this username, undefined
+     * when the username or password is wrong, and 'disabled' when both are right
+     * but the User is disabled.
      */
     async signIn(username: string, password: string) {
       const name = username.trim().toLowerCase();
@@ -47,6 +48,7 @@ export async function sessionService(
       const matches = await verifyPassword(password, user?.passwordHash ?? dummyHash);
       if (!user || !matches) return undefined;
       attempts.succeeded(name);
+      if (user.status === 'disabled') return 'disabled';
 
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now().getTime() + LIFETIME_MS).toISOString();

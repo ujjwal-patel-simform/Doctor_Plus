@@ -1,13 +1,25 @@
+import type { Entity } from './repository.js';
 import type { Store } from './json-store.js';
+import type { Role } from './role.repository.js';
 
 export interface User {
   username: string;
   passwordHash: string;
   /** A User without one has no rights. */
   roleId?: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+  /** A User without one is active. */
+  status?: 'active' | 'disabled';
 }
 
-export const userRepository = (store: Pick<Store<'users'>, 'repository' | 'transaction'>) => ({
+/** What a sample User is given if stored without it. */
+export type SampleDetails = Pick<User, 'roleId' | 'name' | 'email'>;
+
+export const userRepository = (
+  store: Pick<Store<'users' | 'roles'>, 'repository' | 'transaction'>,
+) => ({
   list: () => store.repository<User>('users').list(),
   get: (id: string) => store.repository<User>('users').get(id),
   /** Saves all of them together, and only if there are no Users yet. */
@@ -17,13 +29,27 @@ export const userRepository = (store: Pick<Store<'users'>, 'repository' | 'trans
       if ((await repository.list()).length > 0) return;
       for (const user of await users()) await repository.add(user);
     }),
-  /** Gives each named User their Role, if they are stored without one. */
-  addMissingRoles: (roleIds: Map<string, string>) =>
+  /**
+   * Adds a User in one step with reading the other Users and the Roles.
+   * `create` returns the User, or a refusal, which is passed back and saves
+   * nothing.
+   */
+  add: <Refusal extends string>(
+    create: (users: Entity<User>[], roles: Entity<Role>[]) => User | Refusal,
+  ) =>
+    store.transaction(async (tx) => {
+      const repository = tx.repository<User>('users');
+      const result = create(await repository.list(), await tx.repository<Role>('roles').list());
+      return typeof result === 'string' ? result : repository.add(result);
+    }),
+  /** Gives each named User those of their details that they are stored without. */
+  addMissingDetails: (details: Map<string, SampleDetails>) =>
     store.transaction(async (tx) => {
       const repository = tx.repository<User>('users');
       for (const user of await repository.list()) {
-        const roleId = roleIds.get(user.username.toLowerCase());
-        if (roleId && !user.roleId) await repository.update(user.id, { roleId });
+        const wanted = Object.entries(details.get(user.username.toLowerCase()) ?? {});
+        const missing = wanted.filter(([field]) => !user[field as keyof SampleDetails]);
+        if (missing.length) await repository.update(user.id, Object.fromEntries(missing));
       }
     }),
 });
