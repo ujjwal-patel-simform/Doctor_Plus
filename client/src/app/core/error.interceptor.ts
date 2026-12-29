@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
-import { SESSION_URL, SHOWN_BY_CALLER } from './api.service';
+import { Disease, SESSION_URL, SHOWN_BY_CALLER } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
 /**
@@ -53,7 +53,17 @@ export function detailsOf(error: HttpErrorResponse): { field: string; message: s
   return apiError(error)?.details ?? [];
 }
 
+/** The record a refusal is about, when the server sends it. */
+export function diseaseOf(error: HttpErrorResponse): Disease | null {
+  return apiError(error)?.disease ?? null;
+}
+
 function apiError(error: HttpErrorResponse) {
-  type ApiError = { code?: unknown; message?: unknown; details?: ReturnType<typeof detailsOf> };
+  type ApiError = {
+    code?: unknown;
+    message?: unknown;
+    details?: ReturnType<typeof detailsOf>;
+    disease?: Disease;
+  };
   return (error.error as { error?: ApiError } | null)?.error;
 }

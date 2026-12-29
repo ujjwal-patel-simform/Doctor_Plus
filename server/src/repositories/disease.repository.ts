@@ -14,6 +14,13 @@ export interface Disease {
   lastUpdatedById?: string;
 }
 
+/** Why nothing is saved: a code, or a code with what goes with it. */
+type Refusing = string | { refusal: string };
+
+/** Whether this is a record, or the fields of one, and not a refusal. */
+export const isSaved = <Saved extends object>(result: Saved | Refusing): result is Saved =>
+  typeof result !== 'string' && !('refusal' in result);
+
 export const diseaseRepository = (
   store: Pick<Store<'diseases'>, 'repository' | 'transaction'>,
 ) => ({
@@ -23,18 +30,18 @@ export const diseaseRepository = (
    * `create` returns the Disease, or a refusal, which is passed back and saves
    * nothing.
    */
-  add: <Refusal extends string>(create: (all: Entity<Disease>[]) => Disease | Refusal) =>
+  add: <Refusal extends Refusing>(create: (all: Entity<Disease>[]) => Disease | Refusal) =>
     store.transaction(async (tx) => {
       const repository = tx.repository<Disease>('diseases');
       const result = create(await repository.list());
-      return typeof result === 'string' ? result : repository.add(result);
+      return isSaved<Disease>(result) ? repository.add(result) : result;
     }),
   /**
    * Reads and changes a Disease, deleted or not, in one step with reading the
    * others. `change` returns the fields to save, or a refusal, which is passed
    * back and saves nothing. Undefined when there is no such Disease.
    */
-  change: <Refusal extends string>(
+  change: <Refusal extends Refusing>(
     id: string,
     change: (disease: Entity<Disease>, all: Entity<Disease>[]) => Partial<Disease> | Refusal,
   ) =>
@@ -44,7 +51,7 @@ export const diseaseRepository = (
       const disease = all.find((other) => other.id === id);
       if (!disease) return undefined;
       const result = change(disease, all);
-      return typeof result === 'string' ? result : repository.update(id, result);
+      return isSaved<Partial<Disease>>(result) ? repository.update(id, result) : result;
     }),
 });
 

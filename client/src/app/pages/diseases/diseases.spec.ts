@@ -555,4 +555,133 @@ describe('Disease master page', () => {
     app.button('Delete disease')!.click();
     await app.sent('DELETE');
   });
+
+  const DELETED = {
+    code: 'disease_deleted',
+    message: 'This disease was deleted. Restore it instead.',
+    disease: GOUT,
+  };
+  const REFUSED = { status: 409, statusText: 'Conflict' };
+
+  /** Adds the name of a Deleted Disease, and is refused. */
+  const addGout = async (app: Page) => {
+    await app.openForm();
+    app.type('Name', ' GOUT ');
+    app.type('Category', 'Joints');
+    app.save();
+    (await app.sent()).flush({ error: DELETED }, REFUSED);
+    await app.shows(() => expect(app.errorOf('Name')).toBe(DELETED.message));
+  };
+  const restoreInForm = (app: Page) =>
+    app.element.querySelector<HTMLButtonElement>('dialog button[data-restore-instead]');
+  const adder = (list: object[] = [...DISEASES, GOUT]) =>
+    open('/disease-master', ['view', 'add', 'delete'], list);
+
+  it('offers Restore beside the name of a Deleted Disease that is added', async () => {
+    const app = await adder();
+
+    await addGout(app);
+
+    expect(restoreInForm(app)!.textContent!.trim()).toBe('Restore');
+    expect(app.field('Name').value).toBe(' GOUT ');
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Name')));
+  });
+
+  // The list was read before the Disease was deleted, or even added.
+  it.each([
+    ['the list shows as deleted', [...DISEASES, GOUT]],
+    ['the list shows as kept', [...DISEASES, { ...GOUT, deleted: false }]],
+    ['is not in the list', DISEASES],
+  ])('restores from the add popup a Disease that %s', async (_, list) => {
+    const app = await adder(list);
+    await addGout(app);
+
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(app.text('dialog h2')).toBe('Restore disease'));
+    expect(app.all('dialog')).toHaveLength(1);
+    expect(app.text('dialog p')).toContain('Restore Gout?');
+    app.button('Restore disease')!.click();
+    const request = await app.sent();
+
+    expect(request.request.url).toBe('/api/diseases/Gout/restore');
+    request.flush({ ...GOUT, deleted: false });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.rows().filter((row) => row[0] === 'Gout')).toEqual([
+        expect.arrayContaining(['Gout', 'Rheumatology', 'Inactive']),
+      ]);
+      expect(app.text('[role="status"].done')).toBe('Gout was restored.');
+    });
+    await app.shows(() =>
+      expect(document.activeElement!.getAttribute('aria-label')).toBe('Delete Gout'),
+    );
+  });
+
+  it('discards what was typed, and focuses Add when the restore is cancelled', async () => {
+    const app = await adder();
+    await addGout(app);
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(app.text('dialog h2')).toBe('Restore disease'));
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add disease')));
+    await app.openForm();
+    expect(app.field('Name').value).toBe('');
+    expect(app.field('Category').value).toBe('');
+  });
+
+  it.each([
+    ['adding', 'disease_deleted_ask', 'This disease was deleted. Ask someone who can restore it.'],
+    ['editing', 'disease_deleted_ask', 'This disease was deleted. Ask someone who can restore it.'],
+    [
+      'editing',
+      'deleted_disease_name',
+      'A deleted disease has this name. Restore it or choose another.',
+    ],
+  ])('says beside the name, %s, %s, with no Restore', async (doing, code, message) => {
+    const app = await open('/disease-master', ['view', 'add', 'edit']);
+    if (doing === 'adding') await app.openForm();
+    else await app.openEdit('asthma');
+    app.type('Name', 'Gout');
+
+    app.save();
+    const request = await app.sent(doing === 'adding' ? 'POST' : 'PUT');
+    request.flush({ error: { code, message } }, REFUSED);
+
+    await app.shows(() => expect(app.errorOf('Name')).toBe(message));
+    expect(restoreInForm(app)).toBeNull();
+    expect(app.field('Name').value).toBe('Gout');
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Name')));
+  });
+
+  it('reads the list again, and keeps the focus on Add, when the list was stale', async () => {
+    const app = await adder([...DISEASES, { ...GOUT, deleted: false }]);
+    await app.shows(() => expect(app.rows()).toHaveLength(4));
+    await app.openForm();
+    app.type('Name', 'Gout');
+    app.nowLists([...DISEASES, GOUT]);
+
+    app.save();
+    (await app.sent()).flush({ error: DELETED }, REFUSED);
+    await app.shows(() => expect(deletedNames(app)).toEqual(['Gout']));
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(app.text('dialog h2')).toBe('Restore disease'));
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add disease')));
+    expect(app.rows()).toHaveLength(3);
+  });
+
+  it('withdraws Restore once the name is changed', async () => {
+    const app = await adder();
+    await addGout(app);
+
+    app.type('Category', 'Chest');
+    await app.shows(() => expect(restoreInForm(app)).not.toBeNull());
+    app.type('Name', 'Gouty arthritis');
+
+    await app.shows(() => expect(restoreInForm(app)).toBeNull());
+  });
 });

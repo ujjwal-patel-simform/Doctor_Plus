@@ -16,6 +16,8 @@ import { DiseaseForm } from './disease-form';
 interface Question {
   action: Confirmable;
   disease: Disease;
+  /** Asked from the add popup, which has closed. */
+  fromAdd?: boolean;
 }
 
 @Component({
@@ -92,7 +94,16 @@ export class Diseases {
     this.question.set({ action, disease });
   }
 
+  /** Closes the add popup, and asks about restoring the Disease with that name. */
+  protected restoreInstead(disease: Disease): void {
+    this.target.set(null);
+    this.question.set({ action: 'restore', disease, fromAdd: true });
+  }
+
   protected confirmed(changed: Disease): void {
+    // Restored, so the focus belongs with its row, wherever it was asked from.
+    const question = this.question();
+    if (question) question.fromAdd = false;
     this.replace(changed);
     this.done.set(`${changed.name} was ${changed.deleted ? 'deleted' : 'restored'}.`);
   }
@@ -107,10 +118,12 @@ export class Diseases {
     this.done.set(`${disease.name} was added.`);
   }
 
+  /** Puts the Disease in the list, which may have been read before it was added. */
   private replace(changed: Disease): void {
-    this.diseases.update((diseases) =>
-      (diseases ?? []).map((disease) => (disease.id === changed.id ? changed : disease)),
-    );
+    this.diseases.update((diseases) => [
+      ...(diseases ?? []).filter((disease) => disease.id !== changed.id),
+      changed,
+    ]);
   }
 
   protected saved(saved: Disease): void {
@@ -131,6 +144,8 @@ export class Diseases {
     if (!question) return;
     this.question.set(null);
     const { id } = question.disease;
+    // Cancelled, so back to where the add popup was opened from.
+    if (question.fromAdd) return this.focusFirst('[data-add]');
     const restore = `[data-restore="${id}"]`;
     const others = ['#disease-search', '[data-add]'];
     // The button pressed, or else what has taken its place.

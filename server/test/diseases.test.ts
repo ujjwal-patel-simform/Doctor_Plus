@@ -337,16 +337,6 @@ describe('Deleting and restoring a Disease', () => {
     expect((await agent.get(URL)).body).toEqual({ diseases: [response.body] });
   });
 
-  it('leaves its name taken', async () => {
-    const { agent, url } = await withCopd();
-    await agent.delete(url);
-
-    const response = await agent.post(URL).send({ name: ' copd ', category: 'Chest' });
-
-    expect(response.status).toBe(409);
-    expect(response.body.error.code).toBe('disease_exists');
-  });
-
   it.each([
     ['delete', (url: string) => ['delete', url] as const],
     ['restore', (url: string) => ['post', `${url}/restore`] as const],
@@ -422,5 +412,91 @@ describe('Deleting and restoring a Disease', () => {
     await tick(['view', 'delete']);
     expect((await manager.delete(url)).status).toBe(200);
     expect((await manager.post(`${url}/restore`)).status).toBe(200);
+  });
+});
+
+describe('The name of a Deleted Disease', () => {
+  const LUNG = { name: 'Lung disease', category: 'Chest', status: 'inactive' };
+  const SPELLINGS = ['Lung disease', 'LUNG DISEASE', '  lung \t  Disease '];
+  const ASK = {
+    error: {
+      code: 'disease_deleted_ask',
+      message: 'This disease was deleted. Ask someone who can restore it.',
+    },
+  };
+
+  /**
+   * A deleted Disease and Asthma, with the Manager's Role ticked for these
+   * actions.
+   */
+  async function withDeleted(actions: string[] = []) {
+    const app = await appOn(await tempDir());
+    const agent = await signedIn(app);
+    const { body } = await agent.post(URL).send(LUNG);
+    await agent.delete(`${URL}/${body.id}`);
+    const asthma = await agent.post(URL).send(ASTHMA);
+    const admin = await signedIn(app, 'admin');
+    const { roles } = (await admin.get('/api/roles')).body as {
+      roles: { id: string; builtIn: string }[];
+    };
+    const { id } = roles.find((role) => role.builtIn === 'manager')!;
+    await admin.put(`/api/roles/${id}/rights/disease-master`).send({ actions });
+    return {
+      agent,
+      manager: await signedIn(app, 'manager'),
+      deleted: { id: body.id as string, ...LUNG, deleted: true },
+      asthmaUrl: `${URL}/${asthma.body.id}`,
+    };
+  }
+
+  it.each(SPELLINGS)('offers Restore when added: %j', async (name) => {
+    const { agent, deleted } = await withDeleted();
+
+    const response = await agent.post(URL).send({ name, category: 'Allergy' });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: {
+        code: 'disease_deleted',
+        message: 'This disease was deleted. Restore it instead.',
+        disease: deleted,
+      },
+    });
+    expect((await agent.get(URL)).body.diseases).toHaveLength(2);
+  });
+
+  it.each(SPELLINGS)('cannot be taken by renaming another: %j', async (name) => {
+    const { agent, asthmaUrl } = await withDeleted();
+
+    const response = await agent.put(asthmaUrl).send({ ...ASTHMA, name, status: 'active' });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: {
+        code: 'deleted_disease_name',
+        message: 'A deleted disease has this name. Restore it or choose another.',
+      },
+    });
+    expect((await agent.get(URL)).body.diseases[1]).toMatchObject(ASTHMA);
+  });
+
+  it('says to ask someone, when adding without the Delete right', async () => {
+    const { manager } = await withDeleted(['view', 'add']);
+
+    const response = await manager.post(URL).send({ name: ' LUNG  disease', category: 'Chest' });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual(ASK);
+  });
+
+  it('says to ask someone, when renaming without the Delete right', async () => {
+    const { manager, asthmaUrl } = await withDeleted(['view', 'edit']);
+
+    const response = await manager
+      .put(asthmaUrl)
+      .send({ ...ASTHMA, name: ' LUNG  disease', status: 'active' });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual(ASK);
   });
 });

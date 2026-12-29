@@ -11,13 +11,21 @@ import {
   viewChild,
 } from '@angular/core';
 import { ApiService, Disease, NewDisease } from '../../core/api.service';
-import { codeOf, detailsOf, messageFor } from '../../core/error.interceptor';
+import { codeOf, detailsOf, diseaseOf, messageFor } from '../../core/error.interceptor';
 
 /** What is wrong with each field, and with the form as a whole. */
 type Errors = Partial<Record<keyof NewDisease | 'form', string>>;
 
+/** Refusals because a Deleted Disease has the name. */
+const DELETED_NAME_REFUSALS = new Set<unknown>([
+  'disease_deleted',
+  'deleted_disease_name',
+  'disease_deleted_ask',
+]);
+
 function errorsIn(error: HttpErrorResponse): Errors {
-  if (codeOf(error) === 'disease_exists') return { name: messageFor(error) };
+  const code = codeOf(error);
+  if (code === 'disease_exists' || DELETED_NAME_REFUSALS.has(code)) return { name: messageFor(error) };
   const errors: Errors = {};
   for (const detail of detailsOf(error)) {
     // The first message for a field is the one to act on.
@@ -40,7 +48,9 @@ export class DiseaseForm {
 
   readonly added = output<Disease>();
   readonly saved = output<Disease>();
-  /** The Disease being edited is no longer there. */
+  /** Restore was chosen instead of adding the name of this Deleted Disease. */
+  readonly restore = output<Disease>();
+  /** What the list shows is out of date. */
   readonly stale = output<void>();
   readonly closed = output<void>();
 
@@ -50,6 +60,8 @@ export class DiseaseForm {
 
   protected readonly saving = signal(false);
   protected readonly errors = signal<Errors>({});
+  /** The Deleted Disease offered in place of what was typed. */
+  protected readonly offered = signal<Disease | null>(null);
 
   constructor() {
     afterNextRender(() => {
@@ -68,6 +80,7 @@ export class DiseaseForm {
     if (this.saving()) return;
     this.saving.set(true);
     this.errors.set({});
+    this.offered.set(null);
     const fields = Object.fromEntries(new FormData(event.target as HTMLFormElement));
     const target = this.disease();
     const request = target
@@ -79,10 +92,18 @@ export class DiseaseForm {
         this.closed.emit();
       },
       error: (error: HttpErrorResponse) => {
-        if (codeOf(error) === 'not_found') this.stale.emit();
+        const code = codeOf(error);
+        // The list may still show as kept a Disease that has since been deleted.
+        if (code === 'not_found' || DELETED_NAME_REFUSALS.has(code)) this.stale.emit();
+        this.offered.set(diseaseOf(error));
         this.refuse(errorsIn(error));
       },
     });
+  }
+
+  /** The offer to restore is for the name as refused, so changing it ends that. */
+  protected typed(event: Event): void {
+    if ((event.target as HTMLInputElement).name === 'name') this.offered.set(null);
   }
 
   /** Shows what is wrong, and moves to the first field that is. */

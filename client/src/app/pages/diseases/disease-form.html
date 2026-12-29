@@ -13,7 +13,7 @@
     </button>
   </header>
   <!-- The server checks every field, so that each message is beside its field. -->
-  <form novalidate aria-labelledby="disease-form" (submit)="save($event)">
+  <form novalidate aria-labelledby="disease-form" (input)="typed($event)" (submit)="save($event)">
     <div class="fields">
       <div class="whole">
         <label for="disease-name">Name</label>
@@ -27,6 +27,16 @@
         />
         @if (errors().name; as message) {
         <p id="disease-name-error" class="error" role="alert">{{ message }}</p>
+        } @if (offered(); as gone) {
+        <button
+          data-restore-instead
+          type="button"
+          class="btn"
+          aria-describedby="disease-name-error"
+          (click)="restore.emit(gone)"
+        >
+          Restore
+        </button>
         }
       </div>
       <div>
