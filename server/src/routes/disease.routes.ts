@@ -11,14 +11,25 @@ const text = (missing: string) =>
     .transform((value) => value.trim().replace(/\s+/g, ' '))
     .pipe(z.string().min(1, missing).max(100, 'Use 100 characters or fewer.'));
 
+const status = z.enum(['active', 'inactive'], { error: 'Choose active or inactive.' });
+
 const newDisease = z.strictObject({
   name: text('Enter a name.'),
   category: text('Enter a category.'),
-  status: z.enum(['active', 'inactive'], { error: 'Choose active or inactive.' }).default('active'),
+  status: status.default('active'),
 });
+
+/** The status has no default here, so that an Inactive Disease is not made Active unasked. */
+const diseaseDetails = newDisease.extend({ status });
+const diseaseParams = z.strictObject({ diseaseId: z.string().max(100) });
 
 export interface NewDiseaseInput {
   body: z.infer<typeof newDisease>;
+}
+
+export interface EditDiseaseInput {
+  params: z.infer<typeof diseaseParams>;
+  body: z.infer<typeof diseaseDetails>;
 }
 
 export function diseaseRoutes(controller: DiseaseController): Router {
@@ -29,6 +40,12 @@ export function diseaseRoutes(controller: DiseaseController): Router {
     requireRight('add', 'disease-master'),
     validate({ body: newDisease }),
     controller.add,
+  );
+  router.put(
+    '/:diseaseId',
+    requireRight('edit', 'disease-master'),
+    validate({ params: diseaseParams, body: diseaseDetails }),
+    controller.edit,
   );
   return router;
 }

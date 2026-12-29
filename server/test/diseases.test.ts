@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Express } from 'express';
 import request from 'supertest';
@@ -148,5 +148,152 @@ describe('Diseases', () => {
 
     expect((await manager.get(URL)).status).toBe(200);
     expect((await manager.post(URL).send(ASTHMA)).status).toBe(403);
+  });
+});
+
+describe('Editing a Disease', () => {
+  const EDITED = { name: 'Bronchial asthma', category: 'Chest', status: 'inactive' };
+
+  /** A Doctor with one Disease, Asthma. */
+  async function withAsthma(dir?: string) {
+    const app = await appOn(dir ?? (await tempDir()));
+    const agent = await signedIn(app);
+    const { body } = await agent.post(URL).send(ASTHMA);
+    return { app, agent, id: body.id as string, url: `${URL}/${body.id}` };
+  }
+
+  it('changes the name, category and status, both ways', async () => {
+    const { agent, id, url } = await withAsthma();
+
+    const edited = await agent.put(url).send(EDITED);
+
+    expect(edited.status).toBe(200);
+    expect(edited.body).toEqual({ id, ...EDITED, deleted: false });
+    expect((await agent.get(URL)).body).toEqual({ diseases: [edited.body] });
+    const back = await agent.put(url).send({ ...EDITED, status: 'active' });
+    expect(back.body.status).toBe('active');
+  });
+
+  it('stores what was sent trimmed, with runs of spaces made one', async () => {
+    const { agent, url } = await withAsthma();
+
+    const edited = await agent
+      .put(url)
+      .send({ ...EDITED, name: '  Bronchial \t asthma ', category: ' Chest   and lungs ' });
+
+    expect(edited.body).toMatchObject({ name: 'Bronchial asthma', category: 'Chest and lungs' });
+  });
+
+  it.each([
+    ['name', 'a blank', '   ', 'Enter a name.'],
+    ['name', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['category', 'a blank', '   ', 'Enter a category.'],
+    ['category', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['status', 'a missing', undefined, 'Choose active or inactive.'],
+  ])('is refused for %s: %s one', async (field, _kind, value, message) => {
+    const { agent, url } = await withAsthma();
+
+    const response = await agent.put(url).send({ ...EDITED, [field]: value });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toEqual([{ field: `body.${field}`, message }]);
+    expect((await agent.get(URL)).body.diseases[0]).toMatchObject(ASTHMA);
+  });
+
+  it.each(['COPD', '  copd '])('cannot take the name of another: %j', async (name) => {
+    const { agent, url } = await withAsthma();
+    await agent.post(URL).send({ name: 'COPD', category: 'Chest', status: 'inactive' });
+
+    const response = await agent.put(url).send({ ...EDITED, name });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: { code: 'disease_exists', message: 'Disease already exists.' },
+    });
+    expect((await agent.get(URL)).body.diseases[0]).toMatchObject(ASTHMA);
+  });
+
+  it('can change the capitals of its own name', async () => {
+    const { agent, url } = await withAsthma();
+
+    const edited = await agent.put(url).send({ ...EDITED, name: 'ASTHMA' });
+
+    expect(edited.body.name).toBe('ASTHMA');
+  });
+
+  it('takes the spelling another Disease has for the category', async () => {
+    const { agent, url } = await withAsthma();
+    await agent.post(URL).send({ name: 'COPD', category: 'Chest' });
+
+    const edited = await agent.put(url).send({ ...EDITED, category: 'CHEST' });
+
+    expect(edited.body.category).toBe('Chest');
+  });
+
+  it('can change the capitals of a category no other Disease has', async () => {
+    const { agent, url } = await withAsthma();
+
+    const edited = await agent.put(url).send({ ...EDITED, category: 'RESPIRATORY' });
+
+    expect(edited.body.category).toBe('RESPIRATORY');
+  });
+
+  it('is not done to a Disease that is not there', async () => {
+    const { agent } = await withAsthma();
+
+    const response = await agent.put(`${URL}/nothing`).send(EDITED);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: { code: 'not_found', message: 'That Disease was not found.' },
+    });
+  });
+
+  it('is not done to a deleted Disease', async () => {
+    const dir = await tempDir();
+    const now = new Date().toISOString();
+    const gone = { ...ASTHMA, id: 'gone', status: 'active', deleted: true, addedById: 'x' };
+    await writeFile(
+      join(dir, 'diseases.json'),
+      JSON.stringify([{ ...gone, createdAt: now, updatedAt: now }]),
+    );
+    const agent = await signedIn(await appOn(dir));
+
+    const response = await agent.put(`${URL}/gone`).send(EDITED);
+
+    expect(response.status).toBe(404);
+    expect((await agent.get(URL)).body.diseases[0]).toMatchObject(ASTHMA);
+  });
+
+  it('records who changed it, and when', async () => {
+    const dir = await tempDir();
+    const { agent, url } = await withAsthma(dir);
+    const { id } = (await agent.get('/api/session')).body;
+    const before = new Date().toISOString();
+
+    await agent.put(url).send(EDITED);
+
+    const [stored] = JSON.parse(await readFile(join(dir, 'diseases.json'), 'utf8'));
+    expect(stored).toMatchObject({ addedById: id, lastUpdatedById: id });
+    expect(stored.lastUpdatedAt >= before).toBe(true);
+  });
+
+  it('needs a session', async () => {
+    const { app, url } = await withAsthma();
+
+    expect((await request(app).put(url).send(EDITED)).status).toBe(401);
+  });
+
+  it('needs the Edit right', async () => {
+    const { app, url } = await withAsthma();
+    const admin = await signedIn(app, 'admin');
+    const { roles } = (await admin.get('/api/roles')).body as {
+      roles: { id: string; builtIn: string }[];
+    };
+    const { id } = roles.find((role) => role.builtIn === 'manager')!;
+    await admin.put(`/api/roles/${id}/rights/disease-master`).send({ actions: ['view', 'add'] });
+    const manager = await signedIn(app, 'manager');
+
+    expect((await manager.put(url).send(EDITED)).status).toBe(403);
   });
 });

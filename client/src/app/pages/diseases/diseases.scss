@@ -69,7 +69,8 @@ thead th {
     border: 0;
   }
 
-  td {
+  // The buttons have no label.
+  td[data-label] {
     display: grid;
     grid-template-columns: 7rem minmax(0, 1fr);
 

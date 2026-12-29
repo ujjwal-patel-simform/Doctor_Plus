@@ -102,7 +102,7 @@ export interface Disease {
   deleted: boolean;
 }
 
-/** What is filled in to add a Disease. The server checks it. */
+/** What is filled in to add or edit a Disease. The server checks it. */
 export type NewDisease = Pick<Disease, 'name' | 'category' | 'status'>;
 
 export interface Health {
@@ -216,6 +216,10 @@ export class ApiService {
 
   addDisease(disease: NewDisease): Observable<Disease> {
     return this.http.post<Disease>('/api/diseases', disease, shownByCaller());
+  }
+
+  editDisease(id: string, disease: NewDisease): Observable<Disease> {
+    return this.http.put<Disease>(`/api/diseases/${id}`, disease, shownByCaller());
   }
 
   signOut(): Observable<void> {

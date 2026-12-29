@@ -6,8 +6,15 @@
   }
 </header>
 <p class="done" role="status">{{ done() }}</p>
-@if (adding()) {
-<app-disease-form [categories]="categories()" (added)="added($event)" (closed)="close()" />
+@if (target(); as open) {
+<app-disease-form
+  [disease]="open === 'new' ? null : open"
+  [categories]="categories()"
+  (added)="added($event)"
+  (saved)="saved($event)"
+  (stale)="load()"
+  (closed)="close()"
+/>
 }
 @if (diseases(); as all) {
 @if (!all.length) {
@@ -16,6 +23,7 @@
 <div class="search">
   <label for="disease-search">Search by name or category</label>
   <input
+    #searchField
     id="disease-search"
     type="search"
     autocomplete="off"
@@ -32,6 +40,9 @@
       <th scope="col">Name</th>
       <th scope="col">Category</th>
       <th scope="col">Status</th>
+      @if (mayEdit()) {
+      <th scope="col">Actions</th>
+      }
     </tr>
   </thead>
   <tbody>
@@ -40,6 +51,19 @@
       <th scope="row">{{ disease.name }}</th>
       <td data-label="Category">{{ disease.category }}</td>
       <td data-label="Status">{{ disease.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
+      @if (mayEdit()) {
+      <td>
+        <button
+          type="button"
+          class="btn"
+          [attr.data-edit]="disease.id"
+          [attr.aria-label]="'Edit ' + disease.name"
+          (click)="edit(disease)"
+        >
+          Edit
+        </button>
+      </td>
+      }
     </tr>
     }
   </tbody>

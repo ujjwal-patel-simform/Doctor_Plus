@@ -26,17 +26,22 @@ function errorsIn(error: HttpErrorResponse): Errors {
   return Object.keys(errors).length ? errors : { form: messageFor(error) };
 }
 
-/** The popup that adds a Disease. */
+/** The popup that adds a Disease, or edits one. */
 @Component({
   selector: 'app-disease-form',
   templateUrl: './disease-form.html',
   styleUrl: './disease-form.scss',
 })
 export class DiseaseForm {
+  /** The Disease to edit, or null to add one. */
+  readonly disease = input.required<Disease | null>();
   /** The categories already used, to suggest. */
   readonly categories = input.required<string[]>();
 
   readonly added = output<Disease>();
+  readonly saved = output<Disease>();
+  /** The Disease being edited is no longer there. */
+  readonly stale = output<void>();
   readonly closed = output<void>();
 
   private readonly api = inject(ApiService);
@@ -64,12 +69,19 @@ export class DiseaseForm {
     this.saving.set(true);
     this.errors.set({});
     const fields = Object.fromEntries(new FormData(event.target as HTMLFormElement));
-    this.api.addDisease(fields as NewDisease).subscribe({
+    const target = this.disease();
+    const request = target
+      ? this.api.editDisease(target.id, fields as NewDisease)
+      : this.api.addDisease(fields as NewDisease);
+    request.subscribe({
       next: (disease) => {
-        this.added.emit(disease);
+        (target ? this.saved : this.added).emit(disease);
         this.closed.emit();
       },
-      error: (error: HttpErrorResponse) => this.refuse(errorsIn(error)),
+      error: (error: HttpErrorResponse) => {
+        if (codeOf(error) === 'not_found') this.stale.emit();
+        this.refuse(errorsIn(error));
+      },
     });
   }
 

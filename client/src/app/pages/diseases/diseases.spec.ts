@@ -39,6 +39,7 @@ describe('Disease master page', () => {
         provideHttpClientTesting(),
       ],
     });
+    let stored = diseases;
     const fixture = TestBed.createComponent(App);
     const router = TestBed.inject(Router);
     const server = TestBed.inject(HttpTestingController);
@@ -53,7 +54,7 @@ describe('Disease master page', () => {
           request.flush(sessionWith({ 'disease-master': rights }));
         }
         for (const request of server.match({ method: 'GET', url: '/api/diseases' })) {
-          if (diseases) request.flush({ diseases: [...diseases] });
+          if (stored) request.flush({ diseases: [...stored] });
         }
         for (const request of server.match('/api/health')) {
           request.flush({ status: 'ok', storage: 'ok' });
@@ -62,6 +63,8 @@ describe('Disease master page', () => {
         assertion();
       });
 
+    /** Changes what the server lists from now on. */
+    const nowLists = (list: object[]) => (stored = list);
     const rows = () =>
       all('tbody tr').map((row) => [...row.children].map((cell) => cell.textContent!.trim()));
     const links = () => all('app-sidebar a').map((link) => link.textContent!.trim());
@@ -80,11 +83,18 @@ describe('Disease master page', () => {
       button('Add disease')!.click();
       await shows(() => expect(element.querySelector('dialog form')).not.toBeNull());
     };
+    const editButton = (name: string) =>
+      element.querySelector<HTMLButtonElement>(`button[aria-label="Edit ${name}"]`);
+    const openEdit = async (name: string) => {
+      await shows(() => expect(editButton(name)).not.toBeNull());
+      editButton(name)!.click();
+      await shows(() => expect(element.querySelector('dialog form')).not.toBeNull());
+    };
     const save = () => button('Save disease')!.click();
-    const sent = async () => {
+    const sent = async (method = 'POST') => {
       let found: ReturnType<typeof server.match> = [];
       await vi.waitFor(() => {
-        found = server.match((request) => request.method === 'POST');
+        found = server.match((request) => request.method === method);
         expect(found).toHaveLength(1);
       });
       return found[0]!;
@@ -100,7 +110,7 @@ describe('Disease master page', () => {
 
     return {
       ...{ router, element, all, shows, rows, links, button, field, type },
-      ...{ openForm, save, sent, errorOf, text },
+      ...{ nowLists, editButton, openForm, openEdit, save, sent, errorOf, text },
     };
   }
 
@@ -291,5 +301,109 @@ describe('Disease master page', () => {
     expect(app.field('Name').value).toBe('COPD');
     app.save();
     await app.sent();
+  });
+
+  const EDITOR: Action[] = ['view', 'edit'];
+  const editing = () => open('/disease-master', EDITOR);
+
+  it('offers Edit only with the Edit right', async () => {
+    const app = await open('/disease-master', ['view', 'add']);
+
+    await app.shows(() => expect(app.rows()).toHaveLength(3));
+    expect(app.editButton('asthma')).toBeNull();
+  });
+
+  it('opens the popup filled with the details of the Disease', async () => {
+    const app = await editing();
+
+    await app.openEdit('Migraine');
+
+    expect(app.text('dialog h2')).toBe('Edit disease');
+    expect(app.field('Name').value).toBe('Migraine');
+    expect(app.field('Category').value).toBe('Neurology');
+    expect(app.field('Status').value).toBe('inactive');
+  });
+
+  it.each([
+    ['Migraine', 'active', 'Active'],
+    ['asthma', 'inactive', 'Inactive'],
+  ])('saves %s as %s, says so, and focuses its row', async (name, status, shown) => {
+    const app = await editing();
+    await app.openEdit(name);
+    app.type('Category', 'Chest');
+    app.field('Status').value = status;
+
+    app.save();
+    const request = await app.sent('PUT');
+
+    expect(request.request.url).toBe(`/api/diseases/${name}`);
+    expect(request.request.body).toEqual({ name, category: 'Chest', status });
+    request.flush({ ...disease(name, 'Chest', status), id: name });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.rows().find((row) => row[0] === name)!.slice(0, 3)).toEqual([name, 'Chest', shown]);
+      expect(app.text('[role="status"].done')).toBe(`${name} was saved.`);
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.editButton(name)));
+  });
+
+  it('gives the focus to the search when the edited Disease no longer matches it', async () => {
+    const app = await editing();
+    await app.shows(() => expect(app.rows()).toHaveLength(3));
+    app.type('Search', 'asth');
+    await app.openEdit('asthma');
+    app.type('Name', 'Wheeze');
+
+    app.save();
+    (await app.sent('PUT')).flush({ ...disease('Wheeze', 'Respiratory'), id: 'asthma' });
+
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
+
+  it('gives the focus back to Edit when the popup is closed without saving', async () => {
+    const app = await editing();
+    await app.openEdit('asthma');
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(document.activeElement).toBe(app.editButton('asthma')));
+  });
+
+  it('says beside the name that it is taken, keeping what was typed', async () => {
+    const app = await editing();
+    await app.openEdit('asthma');
+    app.type('Name', 'Migraine');
+
+    app.save();
+    const error = { code: 'disease_exists', message: 'Disease already exists.' };
+    (await app.sent('PUT')).flush({ error }, { status: 409, statusText: 'Refused' });
+
+    await app.shows(() => expect(app.errorOf('Name')).toBe(error.message));
+    expect(app.field('Name').value).toBe('Migraine');
+  });
+
+  it('reads the list again when the Disease is no longer there', async () => {
+    const app = await editing();
+    await app.openEdit('asthma');
+    app.type('Name', 'Wheeze');
+    app.nowLists([disease('Migraine', 'Neurology')]);
+
+    app.save();
+    const error = { code: 'not_found', message: 'That Disease was not found.' };
+    (await app.sent('PUT')).flush({ error }, { status: 404, statusText: 'Not Found' });
+
+    await app.shows(() => expect(app.rows().map((row) => row[0])).toEqual(['Migraine']));
+    expect(app.text('dialog [role="alert"]')).toBe(error.message);
+    expect(app.field('Name').value).toBe('Wheeze');
+    app.button('Cancel')!.click();
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
+
+  it('leaves a deleted Disease out of the list', async () => {
+    const gone = { ...disease('Gout', 'Rheumatology'), deleted: true };
+    const app = await open('/disease-master', EDITOR, [...DISEASES, gone]);
+
+    await app.shows(() => expect(app.rows()).toHaveLength(3));
+    expect(app.editButton('Gout')).toBeNull();
   });
 });

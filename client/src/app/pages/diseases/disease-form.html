@@ -7,7 +7,7 @@
   (cancel)="$event.preventDefault(); close()"
 >
   <header>
-    <h2 id="disease-form">Add a disease</h2>
+    <h2 id="disease-form">{{ disease() ? 'Edit disease' : 'Add a disease' }}</h2>
     <button type="button" class="btn" aria-label="Close" [disabled]="saving()" (click)="close()">
       ✕
     </button>
@@ -20,6 +20,7 @@
         <input
           id="disease-name"
           name="name"
+          [value]="disease()?.name ?? ''"
           autocomplete="off"
           [attr.aria-invalid]="errors().name ? 'true' : null"
           [attr.aria-describedby]="errors().name ? 'disease-name-error' : null"
@@ -33,6 +34,7 @@
         <input
           id="disease-category"
           name="category"
+          [value]="disease()?.category ?? ''"
           list="disease-categories"
           autocomplete="off"
           [attr.aria-invalid]="errors().category ? 'true' : null"
@@ -56,7 +58,7 @@
           [attr.aria-describedby]="errors().status ? 'disease-status-error' : null"
         >
           <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
+          <option value="inactive" [selected]="disease()?.status === 'inactive'">Inactive</option>
         </select>
         @if (errors().status; as message) {
         <p id="disease-status-error" class="error" role="alert">{{ message }}</p>
