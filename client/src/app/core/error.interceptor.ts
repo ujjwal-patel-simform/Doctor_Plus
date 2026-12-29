@@ -5,12 +5,16 @@ import { catchError, throwError } from 'rxjs';
 import { SESSION_URL, SHOWN_BY_CALLER } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
-/** Not being signed in, and a refused sign-in, are shown by the login page. */
+/**
+ * Not being signed in, and a refused sign-in, are shown by the login page. A
+ * restore that needs a new Role is answered by asking for one.
+ */
 const QUIET = new Set<unknown>([
   'unauthenticated',
   'invalid_credentials',
   'too_many_attempts',
   'login_disabled',
+  'role_needed',
 ]);
 
 /**

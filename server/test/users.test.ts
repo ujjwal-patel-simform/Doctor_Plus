@@ -60,6 +60,7 @@ describe('listing Users', () => {
         phone: '',
         roleId: roleId(role!),
         status: 'active',
+        deleted: false,
         ...NO_DETAILS,
         ...(username === 'meera' && { registrationNo: 'SAMPLE-101' }),
       })),
@@ -94,7 +95,7 @@ describe('adding a User', () => {
     const response = await add({ name: '  Nisha Rao ', username: ' nisha ' });
 
     expect(response.status).toBe(201);
-    expect(response.body).toEqual({ id: expect.any(String), ...nurse, ...NO_DETAILS });
+    expect(response.body).toEqual({ id: expect.any(String), ...nurse, deleted: false, ...NO_DETAILS });
     expect(await list()).toContainEqual(response.body);
   });
 
@@ -348,6 +349,183 @@ describe('disabling and enabling a User', () => {
   });
 });
 
+describe('deleting and restoring a User', () => {
+  async function withNisha() {
+    const context = await setUp();
+    const { body: role } = await context.admin.post('/api/roles').send({ name: 'Nurse' });
+    const { body } = await context.add({ roleId: role.id }).expect(201);
+    const id = body.id as string;
+    const nurseRoleId = role.id as string;
+    const idOf = async (username: string) =>
+      (await context.list()).find((user) => user['username'] === username)!['id'] as string;
+    const stored = async () => (await context.list()).find((user) => user['id'] === id)!;
+    const remove = (userId = id, agent = context.admin) => agent.delete(`/api/users/${userId}`);
+    const restore = (changes: Row = {}, userId = id) =>
+      context.admin.post(`/api/users/${userId}/restore`).send(changes);
+    const signIn = (password = PASSWORD) =>
+      request(context.app).post('/api/session').send({ username: 'nisha', password });
+    const deleteRole = () => context.admin.delete(`/api/roles/${nurseRoleId}`);
+    return { ...context, id, nurseRoleId, idOf, stored, remove, restore, signIn, deleteRole };
+  }
+
+  it('keeps the record, marked as deleted', async () => {
+    const { remove, stored } = await withNisha();
+    const before = await stored();
+
+    const response = await remove();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ...before, deleted: true });
+    expect(await stored()).toEqual(response.body);
+  });
+
+  it('signs the User out, and gives them the wrong username or password message', async () => {
+    const { app, remove, restore, signIn } = await withNisha();
+    const nisha = await signedIn(app, 'nisha');
+
+    await remove().expect(200);
+
+    expect((await nisha.get('/api/session')).status).toBe(401);
+    const right = await signIn();
+    expect(right.status).toBe(401);
+    expect(right.body).toEqual((await signIn('wrong')).body);
+    expect(right.body.error.code).toBe('invalid_credentials');
+
+    await restore().expect(200);
+
+    expect((await nisha.get('/api/session')).status).toBe(401);
+  });
+
+  it('leaves no session behind a sign-in made while they are being deleted', async () => {
+    const { app, remove, restore, signIn } = await withNisha();
+
+    // Deleting is done while the password is still being checked.
+    const [response] = await Promise.all([signIn(), remove().expect(200)]);
+    await restore().expect(200);
+
+    expect(response.status).toBe(401);
+    const cookie = response.get('Set-Cookie') ?? [];
+    expect((await request(app).get('/api/session').set('Cookie', cookie)).status).toBe(401);
+  });
+
+  it('does not let Admin delete themselves', async () => {
+    const { remove, idOf, list } = await withNisha();
+
+    const response = await remove(await idOf('admin'));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'own_delete',
+      message: 'You cannot delete yourself.',
+    });
+    expect((await list()).filter((user) => user['deleted'])).toEqual([]);
+  });
+
+  it('lets Admin delete another Admin, and keeps one when two delete each other', async () => {
+    const { app, remove, idOf, roleId, add, admin } = await withNisha();
+    const ravi = { name: 'Ravi', username: 'ravi', email: 'ravi@example.com' };
+    const { body } = await add({ ...ravi, roleId: roleId('Admin') }).expect(201);
+    const other = await signedIn(app, 'ravi');
+    const adminId = await idOf('admin');
+
+    const responses = await Promise.all([remove(body.id, admin), remove(adminId, other)]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+  });
+
+  it('cannot be edited, disabled or deleted again while deleted', async () => {
+    const { admin, id, remove, stored, nurse } = await withNisha();
+    await remove().expect(200);
+    const before = await stored();
+    // The status is not edited, and undefined is not sent.
+    const details = { ...nurse, status: undefined };
+
+    expect((await remove()).status).toBe(404);
+    expect((await admin.put(`/api/users/${id}`).send(details)).status).toBe(404);
+    const disable = admin.put(`/api/users/${id}/status`).send({ status: 'disabled' });
+    expect((await disable).status).toBe(404);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('restores their details, password and status', async () => {
+    const { admin, id, remove, restore, stored, signIn } = await withNisha();
+    await admin.put(`/api/users/${id}/status`).send({ status: 'disabled' }).expect(200);
+    const before = await stored();
+    await remove().expect(200);
+
+    const response = await restore();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(before);
+    expect((await signIn()).body.error.code).toBe('login_disabled');
+  });
+
+  it('does not stop their Role being deleted, and then needs a new one to restore', async () => {
+    const { remove, restore, stored, signIn, deleteRole, roleId, nurseRoleId } = await withNisha();
+    await remove().expect(200);
+    await deleteRole().expect(200);
+
+    const without = await restore();
+    expect(without.status).toBe(409);
+    expect(without.body.error).toEqual({
+      code: 'role_needed',
+      message: 'Their Role has been deleted. Choose a new one.',
+    });
+    expect((await restore({ roleId: nurseRoleId })).body.error.code).toBe('role_unavailable');
+    expect(await stored()).toMatchObject({ deleted: true, roleId: nurseRoleId });
+
+    const response = await restore({ roleId: roleId('Manager') });
+
+    expect(response.body).toMatchObject({ deleted: false, roleId: roleId('Manager') });
+    expect((await signIn()).status).toBe(200);
+  });
+
+  it('needs a registration no. to restore as a Doctor someone without one', async () => {
+    const { remove, restore, deleteRole, roleId } = await withNisha();
+    await remove().expect(200);
+    await deleteRole().expect(200);
+
+    const without = await restore({ roleId: roleId('Doctor') });
+    expect(without.body.error.code).toBe('registration_required');
+
+    const response = await restore({ roleId: roleId('Doctor'), registrationNo: ' MH-7 ' });
+
+    expect(response.body).toMatchObject({ deleted: false, registrationNo: 'MH-7' });
+  });
+
+  it('keeps their Role if it is not deleted, and leaves a User not deleted as they are', async () => {
+    const { remove, restore, roleId, nurseRoleId } = await withNisha();
+    const manager = { roleId: roleId('Manager') };
+
+    expect((await restore(manager)).body).toMatchObject({ roleId: nurseRoleId });
+    await remove().expect(200);
+    expect((await restore(manager)).body).toMatchObject({ roleId: nurseRoleId });
+    expect((await restore({}, 'made-up')).status).toBe(404);
+  });
+
+  it.each([
+    [{ username: 'NISHA' }, 'username_deleted', 'A deleted User has that username.'],
+    [{ email: 'Nisha@Example.com' }, 'email_deleted', 'A deleted User has that email.'],
+  ])('keeps %j taken', async (taken, code, message) => {
+    const { admin, add, remove, list, idOf, nurse } = await withNisha();
+    await remove().expect(200);
+    const other = { username: 'ravi', email: 'ravi@example.com', ...taken };
+    // The status is not edited, and undefined is not sent.
+    const details = { ...nurse, status: undefined };
+
+    const added = await add(other);
+    const edited = await admin
+      .put(`/api/users/${await idOf('meera')}`)
+      .send({ ...details, ...other });
+
+    for (const response of [added, edited]) {
+      expect(response.status).toBe(409);
+      expect(response.body.error).toEqual({ code, message });
+    }
+    expect(await list()).toHaveLength(4);
+  });
+});
+
 describe('editing a User', () => {
   async function withNisha(dir?: string) {
     const context = await setUp(dir);
@@ -376,7 +554,7 @@ describe('editing a User', () => {
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
-      ...{ id, ...changes, status: 'active' },
+      ...{ id, ...changes, status: 'active', deleted: false },
       ...{ ...NO_DETAILS, registrationNo },
     });
     expect(await list()).toContainEqual(response.body);
@@ -648,6 +826,8 @@ describe('who may use Users', () => {
       await agent.post('/api/users').send(nurse),
       await agent.put('/api/users/made-up').send(nurse),
       await agent.put('/api/users/made-up/status').send({ status: 'disabled' }),
+      await agent.delete('/api/users/made-up'),
+      await agent.post('/api/users/made-up/restore').send({}),
     ]) {
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe('forbidden');
@@ -662,5 +842,7 @@ describe('who may use Users', () => {
     await request(app).post('/api/users').send(nurse).expect(401);
     await request(app).put('/api/users/made-up').send(nurse).expect(401);
     await request(app).put('/api/users/made-up/status').send({ status: 'disabled' }).expect(401);
+    await request(app).delete('/api/users/made-up').expect(401);
+    await request(app).post('/api/users/made-up/restore').send({}).expect(401);
   });
 });

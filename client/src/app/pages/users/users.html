@@ -10,7 +10,13 @@
 @for (target of forms(); track target) {
 @let user = target === 'new' ? null : target;
 <!-- The server checks every field, so that each message is beside its field. -->
-<form #form novalidate aria-labelledby="user-form" (submit)="save($event)">
+<form
+  #form
+  novalidate
+  aria-labelledby="user-form"
+  (input)="typed($event)"
+  (submit)="save($event)"
+>
   <h2 id="user-form">{{ user ? 'Edit ' + user.name : 'Add a user' }}</h2>
   <div>
     <label for="user-name">Name</label>
@@ -228,13 +234,20 @@
   @if (errors().form; as message) {
   <p class="error whole" role="alert">{{ message }}</p>
   }
+  @if (!user && offered(); as gone) {
+  <div class="actions">
+    <button type="button" class="btn" [disabled]="saving()" (click)="restore(gone)">
+      Restore {{ gone.name }} instead
+    </button>
+  </div>
+  }
   <div class="actions">
     <button type="submit" class="btn save" [disabled]="saving()">Save user</button>
     <button type="button" class="btn" [disabled]="saving()" (click)="close()">Cancel</button>
   </div>
 </form>
 }
-@if (users().length) {
+@if (listed().length) {
 <table>
   <thead>
     <tr>
@@ -248,7 +261,7 @@
     </tr>
   </thead>
   <tbody>
-    @for (user of users(); track user.id) {
+    @for (user of listed(); track user.id) {
     <tr>
       <th scope="row">{{ user.name }}</th>
       <td data-label="Username">{{ user.username }}</td>
@@ -262,6 +275,7 @@
             #editButton
             type="button"
             class="btn"
+            [attr.data-edit]="user.id"
             [attr.aria-label]="'Edit ' + user.name"
             [disabled]="saving()"
             (click)="edit(user, editButton)"
@@ -278,6 +292,15 @@
           >
             {{ action }}
           </button>
+          <button
+            type="button"
+            class="btn"
+            [attr.aria-label]="'Delete ' + user.name"
+            [disabled]="saving()"
+            (click)="remove(user)"
+          >
+            Delete
+          </button>
           }
         </div>
       </td>
@@ -285,4 +308,80 @@
     }
   </tbody>
 </table>
+}
+@if (deleted().length) {
+<section class="deleted" aria-labelledby="deleted-users">
+  <h2 id="deleted-users">Deleted Users</h2>
+  <ul>
+    @for (gone of deleted(); track gone.id) {
+    <li>
+      <span>{{ gone.name }}</span>
+      <span class="muted">{{ gone.username }}</span>
+      <button
+        #restoreButton
+        type="button"
+        class="btn"
+        [attr.aria-label]="'Restore ' + gone.name"
+        [disabled]="saving()"
+        (click)="restore(gone)"
+      >
+        Restore
+      </button>
+      @if (restoring() === gone.id) {
+      <form
+        #restoreForm
+        novalidate
+        [attr.aria-label]="'New Role for ' + gone.name"
+        (submit)="restoreWithRole($event, gone)"
+      >
+        <p class="whole">Their Role has been deleted. Choose a new one.</p>
+        <div>
+          <label for="restore-role">Role</label>
+          <select
+            id="restore-role"
+            name="roleId"
+            (change)="chooseRestoreRole($any($event.target).value)"
+            [attr.aria-invalid]="restoreErrors().roleId ? 'true' : null"
+            [attr.aria-describedby]="restoreErrors().roleId ? 'restore-role-error' : null"
+          >
+            <option value="">Choose a Role</option>
+            @for (role of choices(); track role.id) {
+            <option [value]="role.id">{{ role.name }}</option>
+            }
+          </select>
+          @if (restoreErrors().roleId; as message) {
+          <p id="restore-role-error" class="error" role="alert">{{ message }}</p>
+          }
+        </div>
+        @if (restoreAsDoctor() && !gone.registrationNo) {
+        <div>
+          <label for="restore-registration">Registration no.</label>
+          <input
+            id="restore-registration"
+            name="registrationNo"
+            maxlength="50"
+            autocomplete="off"
+            [attr.aria-invalid]="restoreErrors().registrationNo ? 'true' : null"
+            [attr.aria-describedby]="
+              restoreErrors().registrationNo ? 'restore-registration-error' : null
+            "
+          />
+          @if (restoreErrors().registrationNo; as message) {
+          <p id="restore-registration-error" class="error" role="alert">{{ message }}</p>
+          }
+        </div>
+        }
+        @if (restoreErrors().form; as message) {
+        <p class="error whole" role="alert">{{ message }}</p>
+        }
+        <div class="actions">
+          <button type="submit" class="btn save" [disabled]="saving()">Restore user</button>
+          <button type="button" class="btn" (click)="cancelRestore(restoreButton)">Cancel</button>
+        </div>
+      </form>
+      }
+    </li>
+    }
+  </ul>
+</section>
 }

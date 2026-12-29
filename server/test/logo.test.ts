@@ -129,8 +129,9 @@ describe('a Doctor’s logo', () => {
     await upload(PNG).expect(200);
     const meera = (await list()).find((user) => user['username'] === 'meera')!;
     const { id, logoVersion } = meera;
-    // Neither these nor the status is edited, and undefined is not sent.
-    const details = { ...meera, id: undefined, status: undefined, logoVersion: undefined };
+    // None of these is edited, and undefined is not sent.
+    const unsent = { id: undefined, status: undefined, deleted: undefined, logoVersion: undefined };
+    const details = { ...meera, ...unsent };
     const { roleId } = (await list()).find((user) => user['id'] === manager)!;
     const edited = await admin.put(`/api/users/${id}`).send({ ...details, roleId }).expect(200);
 

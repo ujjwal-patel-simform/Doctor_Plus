@@ -59,7 +59,7 @@ export const roleRepository = (
       const users = await tx.repository<User>('users').list();
       const refusal = refuse(
         role,
-        users.some((user) => user.roleId === id),
+        users.some((user) => user.roleId === id && !user.deleted),
       );
       return refusal ?? repository.update(id, { deleted: true });
     }),

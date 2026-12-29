@@ -22,7 +22,7 @@ const FIRST_USERS = new Map<
   ['meera', { builtIn: 'doctor', name: 'Dr Meera Shah', registrationNo: 'SAMPLE-101' }],
 ]);
 
-export type NewUser = Required<Omit<User, 'passwordHash' | 'logoVersion'>>;
+export type NewUser = Required<Omit<User, 'passwordHash' | 'logoVersion' | 'deleted'>>;
 
 /** A User as callers see them. Never holds the password hash. */
 function describe(user: Entity<User>) {
@@ -30,13 +30,20 @@ function describe(user: Entity<User>) {
   const { registrationNo = '', speciality = '', qualification = '', fee = null } = user;
   const { clinicName = '', clinicAddress = '' } = user;
   const { logoVersion = '' } = user;
+  const { status = 'active', deleted = false } = user;
   return {
-    ...{ id, username, name, email, phone, roleId, status: user.status ?? 'active' },
+    ...{ id, username, name, email, phone, roleId, status, deleted },
     ...{ registrationNo, speciality, qualification, fee, clinicName, clinicAddress, logoVersion },
   };
 }
 
-type Refusal = 'username_taken' | 'email_taken' | 'role_unavailable' | 'registration_required';
+type Refusal =
+  | 'username_taken'
+  | 'username_deleted'
+  | 'email_taken'
+  | 'email_deleted'
+  | 'role_unavailable'
+  | 'registration_required';
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
@@ -52,12 +59,18 @@ const isDoctor = (role: Role | undefined) => role?.builtIn === 'doctor';
  */
 function revoked(editorId: string, users: Entity<User>[], roles: Entity<Role>[]) {
   const editor = users.find((user) => user.id === editorId);
-  if (!editor || editor.status === 'disabled') return 'editor_disabled';
+  if (!editor || editor.deleted || editor.status === 'disabled') return 'editor_disabled';
   const rights = effectiveRights(roleOf(editor, roles));
   return may({ rights }, 'edit', 'users') ? undefined : 'editor_forbidden';
 }
 
 export type Revoked = NonNullable<ReturnType<typeof revoked>>;
+
+/** What may be given when restoring a User whose Role is deleted. */
+export interface Chosen {
+  roleId?: string | undefined;
+  registrationNo?: string | undefined;
+}
 
 /** Editing leaves the status as it is. */
 export type UserDetails = Omit<NewUser, 'status'>;
@@ -68,8 +81,10 @@ function refusal(
   others: Entity<User>[],
   roles: Entity<Role>[],
 ): Refusal | undefined {
-  if (others.some((user) => same(user.username, fields.username))) return 'username_taken';
-  if (others.some((user) => same(user.email, fields.email))) return 'email_taken';
+  const username = others.find((user) => same(user.username, fields.username));
+  if (username) return username.deleted ? 'username_deleted' : 'username_taken';
+  const email = others.find((user) => same(user.email, fields.email));
+  if (email) return email.deleted ? 'email_deleted' : 'email_taken';
   const role = roleOf(fields, roles);
   if (!role || role.deleted) return 'role_unavailable';
   if (isDoctor(role) && !fields.registrationNo) return 'registration_required';
@@ -144,6 +159,44 @@ export const userService = (
       if (lost) return lost;
       if (id === editorId && status === 'disabled') return 'own_status';
       return { status };
+    });
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /**
+   * Marks a User deleted, keeping their record. `editorId` is the id of whoever
+   * is doing it, who cannot delete themselves. Undefined when there is no such
+   * User to delete.
+   */
+  async remove(id: string, editorId: string) {
+    const result = await users.change<Revoked | 'own_delete'>(id, (_user, all, allRoles) => {
+      const lost = revoked(editorId, all, allRoles);
+      if (lost) return lost;
+      if (id === editorId) return 'own_delete';
+      return { deleted: true };
+    });
+    return typeof result === 'object' ? describe(result) : result;
+  },
+
+  /**
+   * Brings back a deleted User as they were. If their Role has been deleted they
+   * need the new one given, and a registration no. if that is Doctor and they
+   * have none. Undefined when there is no such User.
+   */
+  async restore(id: string, chosen: Chosen, editorId: string) {
+    type Result = Revoked | 'role_needed' | 'role_unavailable' | 'registration_required';
+    const result = await users.changeIncludingDeleted<Result>(id, (user, all, allRoles) => {
+      const lost = revoked(editorId, all, allRoles);
+      if (lost) return lost;
+      const kept = roleOf(user, allRoles);
+      if (!user.deleted || (kept && !kept.deleted)) return { deleted: false };
+      if (!chosen.roleId) return 'role_needed';
+      const role = roleOf(chosen, allRoles);
+      if (!role || role.deleted) return 'role_unavailable';
+      const changes = { deleted: false, roleId: role.id };
+      if (!isDoctor(role) || user.registrationNo) return changes;
+      const { registrationNo } = chosen;
+      return registrationNo ? { ...changes, registrationNo } : 'registration_required';
     });
     return typeof result === 'object' ? describe(result) : result;
   },

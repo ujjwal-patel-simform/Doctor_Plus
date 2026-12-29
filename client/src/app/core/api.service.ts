@@ -46,6 +46,7 @@ export interface User {
   phone: string;
   roleId: string | null;
   status: 'active' | 'disabled';
+  deleted: boolean;
   /** This and the five below are a Doctor's, and are kept if the Role changes. */
   registrationNo: string;
   speciality: string;
@@ -75,6 +76,13 @@ export type NewUser = Record<
 
 /** What Admin may change about a User. The status is not edited with these. */
 export type UserDetails = Omit<NewUser, 'status'>;
+
+/** Given to restore a User whose Role has been deleted. */
+export interface RestoreChoice {
+  roleId: string;
+  /** Needed to restore as a Doctor someone who has none. */
+  registrationNo?: string;
+}
 
 export interface Health {
   status: 'ok' | 'degraded';
@@ -146,6 +154,17 @@ export class ApiService {
   /** A User who is disabled is signed out, and cannot sign in until enabled. */
   setStatus(userId: string, status: User['status']): Observable<User> {
     return this.http.put<User>(`/api/users/${userId}/status`, { status });
+  }
+
+  /** Keeps the User's record, so that they can be restored. */
+  deleteUser(userId: string): Observable<User> {
+    return this.http.delete<User>(`/api/users/${userId}`);
+  }
+
+  /** Without a choice the User keeps their Role: 409 `role_needed` if it is deleted. */
+  restoreUser(userId: string, choice?: RestoreChoice): Observable<User> {
+    const url = `/api/users/${userId}/restore`;
+    return this.http.post<User>(url, choice ?? {}, choice ? shownByCaller() : {});
   }
 
   /** Where a User's logo is read. The version stops an old one being shown. */

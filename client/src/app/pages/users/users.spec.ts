@@ -58,7 +58,8 @@ describe('Users page', () => {
           request.flush({ ...sessionWith({ users: userRights }), id: 'admin' });
         }
         for (const request of server.match({ method: 'GET', url: '/api/users' })) {
-          request.flush({ users });
+          // A fresh list each time, as a server would send.
+          request.flush({ users: [...users] });
         }
         for (const request of server.match({ method: 'GET', url: '/api/roles' })) {
           request.flush({ roles: ROLES });
@@ -122,7 +123,7 @@ describe('Users page', () => {
     return {
       ...{ router, element, all, shows, rows, links, button, field, fill },
       ...{ openForm, save, posts, sent, errorOf },
-      ...{ edited, editButton, openEdit, puts, deletes },
+      ...{ edited, editButton, openEdit, puts, deletes, only },
     };
   }
 
@@ -710,5 +711,305 @@ describe('Users page', () => {
     expect(app.rows()[2]![5]).toBe('Active');
     statusButton(app, 'Disable Ravi')!.click();
     await app.edited();
+  });
+
+  const GONE = { ...user('Gita Sen', 'gita', 'r3'), deleted: true };
+  const deletedList = (app: { element: HTMLElement }) =>
+    [...app.element.querySelectorAll('.deleted li > span:first-child')].map((span) => span.textContent!.trim());
+  const done = (app: { element: HTMLElement }) =>
+    app.element.querySelector('[role="status"]')?.textContent?.trim();
+  const confirming = (answer: boolean) => vi.spyOn(window, 'confirm').mockReturnValue(answer);
+  const forbidden = { status: 403, statusText: 'Forbidden' };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists deleted Users apart from the others, and only if there are any', async () => {
+    const app = await open('/users', undefined, [...USERS, GONE]);
+
+    await app.shows(() => expect(deletedList(app)).toEqual(['Gita Sen']));
+    expect(app.rows().map((row) => row[0])).toEqual(['Asha Admin', 'Nisha Rao']);
+    expect(app.element.querySelector('.deleted h2')?.textContent).toBe('Deleted Users');
+  });
+
+  it('has no list of deleted Users when there are none', async () => {
+    const app = await open('/users');
+
+    await app.shows(() => expect(app.rows()).toHaveLength(2));
+    expect(app.element.querySelector('.deleted')).toBeNull();
+  });
+
+  it('offers to delete each User but the one signed in', async () => {
+    const app = await open('/users');
+
+    await app.shows(() => expect(statusButton(app, 'Delete Nisha Rao')).not.toBeNull());
+    expect(statusButton(app, 'Delete Asha Admin')).toBeNull();
+  });
+
+  it('deletes a User only once Admin confirms', async () => {
+    const confirm = confirming(false);
+    const app = await open('/users');
+    await app.shows(() => expect(statusButton(app, 'Delete Nisha Rao')).not.toBeNull());
+
+    statusButton(app, 'Delete Nisha Rao')!.click();
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Delete Nisha Rao? Their record is kept, and you can restore them.',
+    );
+    expect(app.deletes()).toHaveLength(0);
+  });
+
+  it('moves a deleted User to the deleted list, closing their form', async () => {
+    confirming(true);
+    const app = await open('/users');
+    document.body.append(app.element);
+    await app.openEdit('Nisha Rao');
+    const pressed = statusButton(app, 'Delete Nisha Rao')!;
+    pressed.focus();
+
+    pressed.click();
+    pressed.click();
+
+    const request = await app.only(app.deletes);
+    expect(request.request.url).toBe('/api/users/nisha');
+    request.flush({ ...USERS[1], deleted: true });
+    await app.shows(() => expect(deletedList(app)).toEqual(['Nisha Rao']));
+    expect(app.rows()).toHaveLength(1);
+    expect(app.element.querySelector('form')).toBeNull();
+    expect(done(app)).toBe('Nisha Rao was deleted.');
+    expect(document.activeElement).toBe(app.button('Add user'));
+    app.element.remove();
+  });
+
+  it('says why a User was not deleted, and lets Admin try again', async () => {
+    confirming(true);
+    const app = await open('/users');
+    await app.shows(() => expect(statusButton(app, 'Delete Nisha Rao')).not.toBeNull());
+    statusButton(app, 'Delete Nisha Rao')!.click();
+
+    (await app.only(app.deletes)).error(new ProgressEvent('error'));
+
+    await app.shows(() =>
+      expect(toast(app)).toContain('Cannot reach the server. Check your connection.'),
+    );
+    expect(app.rows()).toHaveLength(2);
+    statusButton(app, 'Delete Nisha Rao')!.click();
+    await app.only(app.deletes);
+  });
+
+  /** Opens the page with a deleted User, and presses their Restore button. */
+  async function restoreGita(gita: object = GONE) {
+    const app = await open('/users', undefined, [...USERS, gita]);
+    document.body.append(app.element);
+    await app.shows(() => expect(statusButton(app, 'Restore Gita Sen')).not.toBeNull());
+    statusButton(app, 'Restore Gita Sen')!.click();
+    const request = await app.sent();
+    return { app, request };
+  }
+  const needRole = (request: Parameters<typeof refused>[0]) =>
+    refused(request, 'role_needed', 'Their Role has been deleted. Choose a new one.');
+
+  it('restores a User to the list', async () => {
+    const { app, request } = await restoreGita();
+    expect(request.request.url).toBe('/api/users/gita/restore');
+    expect(request.request.body).toEqual({});
+
+    request.flush({ ...GONE, deleted: false });
+
+    await app.shows(() => expect(app.rows()).toHaveLength(3));
+    expect(app.element.querySelector('.deleted')).toBeNull();
+    expect(done(app)).toBe('Gita Sen was restored.');
+    expect(document.activeElement).toBe(app.editButton('Gita Sen'));
+    app.element.remove();
+  });
+
+  it('says why a User was not restored', async () => {
+    const { app, request } = await restoreGita();
+
+    request.flush({ error: { code: 'forbidden', message: 'Not allowed.' } }, forbidden);
+
+    await app.shows(() => expect(toast(app)).toContain('Not allowed.'));
+    expect(deletedList(app)).toEqual(['Gita Sen']);
+    app.element.remove();
+  });
+
+  it('asks for a new Role when the old one is deleted', async () => {
+    const { app, request } = await restoreGita({ ...GONE, roleId: 'r4' });
+
+    needRole(request);
+
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Role')));
+    expect(toast(app)).toBeUndefined();
+    expect(app.element.textContent).toContain('Their Role has been deleted. Choose a new one.');
+    const options = [...(app.field('Role') as HTMLSelectElement).options];
+    expect(options.map((o) => o.textContent!.trim())).toEqual([
+      ...['Choose a Role', 'Admin', 'Physician', 'Front desk'],
+    ]);
+    expect(app.field('Registration no.')).toBeUndefined();
+
+    app.fill({ Role: 'r3' });
+    app.save();
+
+    const second = await app.sent();
+    expect(second.request.body).toEqual({ roleId: 'r3' });
+    second.flush({ ...GONE, deleted: false });
+    await app.shows(() => expect(app.rows()).toHaveLength(3));
+    expect(app.element.querySelector('form')).toBeNull();
+    expect(app.rows()[2]![4]).toBe('Front desk');
+    app.element.remove();
+  });
+
+  it('asks for a registration no. to restore someone without one as a Doctor', async () => {
+    const { app, request } = await restoreGita({ ...GONE, roleId: 'r4' });
+    needRole(request);
+    await app.shows(() => expect(app.field('Role')).toBeDefined());
+
+    choose(app, 'r2');
+    await app.shows(() => expect(app.field('Registration no.')).toBeDefined());
+    app.save();
+    refused(await app.sent(), 'registration_required', 'Enter a registration no.');
+
+    await app.shows(() =>
+      expect(app.errorOf('Registration no.')).toBe('Enter a registration no.'),
+    );
+    app.fill({ 'Registration no.': 'MH-9' });
+    app.save();
+    expect((await app.sent()).request.body).toEqual({ roleId: 'r2', registrationNo: 'MH-9' });
+    app.element.remove();
+  });
+
+  it('can cancel choosing a new Role', async () => {
+    const { app, request } = await restoreGita({ ...GONE, roleId: 'r4' });
+    needRole(request);
+    await app.shows(() => expect(app.button('Cancel')).toBeDefined());
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(app.element.querySelector('form')).toBeNull());
+    expect(document.activeElement).toBe(statusButton(app, 'Restore Gita Sen'));
+    app.element.remove();
+  });
+
+  it.each([
+    ['username_deleted', 'Username', ' GITA ', 'A deleted User has that username.'],
+    ['email_deleted', 'Email', 'Gita@Example.com', 'A deleted User has that email.'],
+  ])('offers to restore the User when adding is refused as %s', async (code, label, value, why) => {
+    const app = await open('/users', undefined, [...USERS, GONE]);
+    await app.openForm();
+    app.fill({ [label]: value });
+    app.save();
+
+    refused(await app.sent(), code, why);
+
+    await app.shows(() => expect(app.errorOf(label)).toBe(why));
+    app.button('Restore Gita Sen instead')!.click();
+    const request = await app.sent();
+    expect(request.request.url).toBe('/api/users/gita/restore');
+    request.flush({ ...GONE, deleted: false });
+    await app.shows(() => expect(app.rows()).toHaveLength(3));
+    expect(app.element.querySelector('form')).toBeNull();
+  });
+
+  it('reads the Users again to offer one deleted since the page was opened', async () => {
+    const users = [...USERS];
+    const app = await open('/users', undefined, users);
+    await app.openForm();
+    app.fill({ Username: 'gita' });
+    app.save();
+    users.push(GONE);
+
+    refused(await app.sent(), 'username_deleted', 'A deleted User has that username.');
+
+    await app.shows(() => expect(app.button('Restore Gita Sen instead')).toBeDefined());
+  });
+
+  it('does not offer Restore when an edit is refused', async () => {
+    const app = await open('/users', undefined, [...USERS, GONE]);
+    await app.openEdit('Nisha Rao');
+    app.fill({ Username: 'gita' });
+    app.save();
+
+    refused(await app.edited(), 'username_deleted', 'A deleted User has that username.');
+
+    await app.shows(() =>
+      expect(app.errorOf('Username')).toBe('A deleted User has that username.'),
+    );
+    expect(app.button('Restore Gita Sen instead')).toBeUndefined();
+  });
+
+  it('keeps the new Role form as it is when Restore is pressed again', async () => {
+    const { app, request } = await restoreGita({ ...GONE, roleId: 'r4' });
+    needRole(request);
+    await app.shows(() => expect(app.field('Role')).toBeDefined());
+    choose(app, 'r2');
+    await app.shows(() => expect(app.field('Registration no.')).toBeDefined());
+
+    statusButton(app, 'Restore Gita Sen')!.click();
+
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Role')));
+    expect(app.field('Registration no.')).toBeDefined();
+    expect(app.posts()).toHaveLength(0);
+    app.element.remove();
+  });
+
+  it('reads the Roles again when the new one has been deleted meanwhile', async () => {
+    const { app, request } = await restoreGita({ ...GONE, roleId: 'r4' });
+    needRole(request);
+    await app.shows(() => expect(app.field('Role')).toBeDefined());
+    choose(app, 'r3');
+    app.save();
+
+    refused(await app.sent(), 'role_unavailable', 'That Role is not available. Choose another.');
+    const server = TestBed.inject(HttpTestingController);
+    let reads: ReturnType<typeof server.match> = [];
+    await vi.waitFor(() => expect((reads = server.match('/api/roles'))).toHaveLength(1));
+    reads[0]!.flush({ roles: ROLES.filter((r) => r.id !== 'r3') });
+
+    await app.shows(() =>
+      expect((app.field('Role') as HTMLSelectElement).options).toHaveLength(3),
+    );
+    expect(app.field('Role').value).toBe('');
+    expect(app.errorOf('Role')).toBe('That Role is not available. Choose another.');
+    app.element.remove();
+  });
+
+  it('keeps the focus on the form when a User is deleted while adding', async () => {
+    confirming(true);
+    const app = await open('/users');
+    document.body.append(app.element);
+    await app.openForm();
+    const pressed = statusButton(app, 'Delete Nisha Rao')!;
+    pressed.focus();
+    pressed.click();
+
+    (await app.only(app.deletes)).flush({ ...USERS[1], deleted: true });
+
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Name')));
+    app.element.remove();
+  });
+
+  it('cannot restore while a change is being saved', async () => {
+    const app = await open('/users', undefined, [...USERS, GONE]);
+    await app.openEdit('Nisha Rao');
+
+    app.save();
+    await app.edited();
+
+    await app.shows(() =>
+      expect(statusButton(app, 'Restore Gita Sen')!.disabled).toBe(true),
+    );
+  });
+
+  it('withdraws the offer to restore once the refused value is changed', async () => {
+    const app = await open('/users', undefined, [...USERS, GONE]);
+    await app.openForm();
+    app.fill({ Username: 'gita' });
+    app.save();
+    refused(await app.sent(), 'username_deleted', 'A deleted User has that username.');
+    await app.shows(() => expect(app.button('Restore Gita Sen instead')).toBeDefined());
+
+    app.fill({ Username: 'gita2' });
+    app.field('Username').dispatchEvent(new Event('input', { bubbles: true }));
+
+    await app.shows(() => expect(app.button('Restore Gita Sen instead')).toBeUndefined());
   });
 });

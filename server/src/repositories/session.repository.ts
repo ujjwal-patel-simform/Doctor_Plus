@@ -26,17 +26,19 @@ export const sessionRepository = (
     return sessions.find((session) => session.tokenHash === tokenHash);
   },
   /**
-   * Saves the session, and removes the stale ones in the same save. False, and
-   * no session, if its User is disabled: they may have been since signing in began.
+   * Saves the session, and removes the stale ones in the same save. No session
+   * if its User is disabled or deleted, which is passed back: they may have been
+   * since signing in began.
    */
   add: (session: Session, stale: (s: Session) => boolean) =>
     store.transaction(async (tx) => {
       const repository = tx.repository<Session>('sessions');
       const user = await tx.repository<User>('users').get(session.userId);
-      if (user?.status === 'disabled') return false;
+      if (user?.deleted) return 'deleted';
+      if (user?.status === 'disabled') return 'disabled';
       await deleteSessions(repository, stale);
       await repository.add(session);
-      return true;
+      return undefined;
     }),
   deleteByTokenHash: (tokenHash: string) =>
     store.transaction((tx) =>

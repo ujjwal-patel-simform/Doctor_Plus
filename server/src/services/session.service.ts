@@ -39,21 +39,22 @@ export async function sessionService(
   return {
     /**
      * Returns 'blocked' after too many failures for this username, undefined
-     * when the username or password is wrong, and 'disabled' when both are right
-     * but the User is disabled.
+     * when the username or password is wrong or the User is deleted, and
+     * 'disabled' when both are right but the User is disabled.
      */
     async signIn(username: string, password: string) {
       const name = username.trim().toLowerCase();
       if (!attempts.begin(name)) return 'blocked';
       const user = (await users.list()).find((u) => u.username.toLowerCase() === name);
       const matches = await verifyPassword(password, user?.passwordHash ?? dummyHash);
-      if (!user || !matches) return undefined;
+      if (!user || user.deleted || !matches) return undefined;
       attempts.succeeded(name);
 
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(now().getTime() + LIFETIME_MS).toISOString();
       const session = { tokenHash: hashToken(token), userId: user.id, expiresAt };
-      if (!(await sessions.add(session, expired))) return 'disabled';
+      const refused = await sessions.add(session, expired);
+      if (refused) return refused === 'deleted' ? undefined : refused;
       return { token, user: await describe(user) };
     },
 

@@ -3,6 +3,7 @@ import type {
   EditUserInput,
   LogoInput,
   NewUserInput,
+  RestoreInput,
   StatusInput,
   UserInput,
 } from '../routes/user.routes.js';
@@ -13,6 +14,10 @@ import type { Revoked, UserService } from '../services/user.service.js';
 const REFUSALS = {
   own_role: 'You cannot change your own Role.',
   own_status: 'You cannot disable yourself.',
+  own_delete: 'You cannot delete yourself.',
+  username_deleted: 'A deleted User has that username.',
+  email_deleted: 'A deleted User has that email.',
+  role_needed: 'Their Role has been deleted. Choose a new one.',
   username_taken: 'That username is already used.',
   email_taken: 'That email is already used.',
   role_unavailable: 'That Role is not available. Choose another.',
@@ -63,6 +68,18 @@ export const userController = (service: UserService) => {
     send(res, await service.setStatus(params.userId, body.status, editor.id));
   };
 
+  const remove: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as UserInput;
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.remove(params.userId, editor.id));
+  };
+
+  const restore: RequestHandler = async (_req, res) => {
+    const { params, body } = res.locals['input'] as RestoreInput;
+    const editor = res.locals['user'] as { id: string };
+    send(res, await service.restore(params.userId, body, editor.id));
+  };
+
   const setLogo: RequestHandler = async (_req, res) => {
     const { params, body } = res.locals['input'] as LogoInput;
     send(res, await service.setLogo(params.userId, body));
@@ -84,7 +101,7 @@ export const userController = (service: UserService) => {
     res.type(found.type).send(found.content);
   };
 
-  return { list, add, edit, setStatus, setLogo, removeLogo, logo };
+  return { list, add, edit, remove, restore, setStatus, setLogo, removeLogo, logo };
 };
 
 export type UserController = ReturnType<typeof userController>;
