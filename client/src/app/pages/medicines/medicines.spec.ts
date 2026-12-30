@@ -764,7 +764,7 @@ describe('Medicine master page', () => {
 
   const deletedRows = (app: Page) =>
     app
-      .all('.deleted li')
+      .all('[aria-labelledby="deleted-medicines"] li')
       .map((item) => [...item.querySelectorAll('span')].map((part) => part.textContent!.trim()));
 
   const showDeleted = async (app: Page) => {
@@ -795,7 +795,7 @@ describe('Medicine master page', () => {
 
     await showDeleted(app);
 
-    expect(app.text('.deleted h2')).toBe('Deleted Medicines');
+    expect(app.text('#deleted-medicines')).toBe('Deleted Medicines');
     expect(deletedRows(app)).toEqual([['Dolo 650 mg Tablet', 'Pain Killer']]);
     expect(app.button('Show deleted')!.getAttribute('aria-expanded')).toBe('true');
     app.button('Show deleted')!.click();
@@ -807,7 +807,7 @@ describe('Medicine master page', () => {
 
     await showDeleted(app);
 
-    expect(app.text('.deleted p')).toBe('No deleted medicines.');
+    expect(app.text('[aria-labelledby="deleted-medicines"] p')).toBe('No deleted medicines.');
   });
 
   it('offers Delete and Restore only with the Delete right', async () => {
@@ -902,5 +902,185 @@ describe('Medicine master page', () => {
     await vi.waitFor(() => expect(app.reads({ ...LIST, medicines: [] })).toBe(1));
     await app.shows(() => expect(app.categories()).toContain('Pain Killer 0 medicines'));
     expect(app.text('dialog [role="alert"]')).toBe(message);
+  });
+
+  const ZINC = { ...category('Zinc'), deleted: true };
+  const WITH_EMPTY = {
+    categories: [...LIST.categories, category('Fever'), ZINC],
+    medicines: [...LIST.medicines, { ...medicine('Dolo', 'Fever'), deleted: true }],
+  };
+  const emptied = (rights: Action[] = DELETER) => open('/medicine-master', rights, WITH_EMPTY);
+  const BLOCKED = 'Move or delete the medicines in Pain Killer first.';
+
+  const press = async (app: Page, label: string) => {
+    await app.shows(() => expect(app.labelled(label)).toBeDefined());
+    app.labelled(label)!.click();
+  };
+  const askCategory = async (app: Page, label: string) => {
+    if (label.startsWith('Restore')) await showDeleted(app);
+    await press(app, label);
+    await app.shows(() => expect(app.element.querySelector('dialog')).not.toBeNull());
+  };
+  const deletedCategories = (app: Page) =>
+    app
+      .all('[aria-labelledby="deleted-categories"] li span')
+      .map((part) => part.textContent!.trim());
+
+  it('lists deleted categories apart, and leaves them out of the tree and suggestions', async () => {
+    const app = await emptied(['view', 'add']);
+
+    await showDeleted(app);
+
+    expect(app.text('#deleted-categories')).toBe('Deleted Categories');
+    expect(deletedCategories(app)).toEqual(['Zinc']);
+    expect(app.categories()).toEqual([
+      'antibiotics 1 medicine',
+      'Fever 0 medicines',
+      'Pain Killer 3 medicines',
+    ]);
+    await app.openForm();
+    expect(app.suggestions('Category')).toEqual(['antibiotics', 'Fever', 'Pain Killer']);
+  });
+
+  it('says when no category is deleted', async () => {
+    const app = await open('/medicine-master', ['view']);
+
+    await showDeleted(app);
+
+    expect(app.text('[aria-labelledby="deleted-categories"] p')).toBe('No deleted categories.');
+  });
+
+  it('offers Delete and Restore on categories only with the Delete right', async () => {
+    const app = await emptied(['view', 'add', 'edit']);
+
+    await showDeleted(app);
+
+    expect(app.labelled('Delete Fever category')).toBeUndefined();
+    expect(app.labelled('Restore Zinc category')).toBeUndefined();
+  });
+
+  it('says to move or delete the Medicines first, without asking to confirm', async () => {
+    const app = await emptied();
+
+    await press(app, 'Delete Pain Killer category');
+
+    await app.shows(() => expect(app.text('.category [role="alert"]')).toBe(BLOCKED));
+    expect(app.element.querySelector('dialog')).toBeNull();
+    // It goes once something else is done.
+    await askCategory(app, 'Delete Fever category');
+    expect(app.element.querySelector('.category [role="alert"]')).toBeNull();
+  });
+
+  it.each([
+    ['Delete Fever category', 'Delete category', 'Delete Fever? Its record is kept'],
+    [
+      'Restore Zinc category',
+      'Restore category',
+      'Restore Zinc? Its deleted medicines stay deleted.',
+    ],
+  ])('asks before %s, and cancelling changes nothing', async (label, heading, text) => {
+    const app = await emptied();
+
+    await askCategory(app, label);
+
+    expect(app.text('dialog h2')).toBe(heading);
+    expect(app.text('dialog p')).toContain(text);
+    app.button('Cancel')!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() => expect(document.activeElement).toBe(app.labelled(label)));
+    expect(app.categories()).toHaveLength(3);
+  });
+
+  it('deletes a category whose Medicines are all deleted, and says so', async () => {
+    const app = await emptied();
+    await askCategory(app, 'Delete Fever category');
+
+    app.button('Delete category')!.click();
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('DELETE');
+    expect(request.request.url).toBe('/api/medicines/categories/Fever');
+    request.flush({ ...category('Fever'), deleted: true });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.categories()).toHaveLength(2);
+      expect(app.text('[role="status"].done')).toBe('Fever was deleted.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+    await showDeleted(app);
+    expect(deletedCategories(app)).toEqual(['Fever', 'Zinc']);
+  });
+
+  it('restores a category, and focuses it', async () => {
+    const app = await emptied();
+    await askCategory(app, 'Restore Zinc category');
+
+    app.button('Restore category')!.click();
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.url).toBe('/api/medicines/categories/Zinc/restore');
+    request.flush(category('Zinc'));
+    await app.shows(() => {
+      expect(app.categories()).toContain('Zinc 0 medicines');
+      expect(deletedCategories(app)).toEqual([]);
+      expect(app.text('[role="status"].done')).toBe('Zinc was restored.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.toggle('Zinc')));
+  });
+
+  it.each([
+    ['Delete Fever category', 'category_has_medicines', 'Move or delete its medicines first.', 409],
+    ['Delete Fever category', 'not_found', 'That category was not found.', 404],
+    ['Restore Zinc category', 'not_deleted', 'That category has already been restored.', 409],
+  ])('reads the list again when %s is refused as %s', async (label, code, message, status) => {
+    const app = await emptied();
+    await askCategory(app, label);
+
+    app.button(`${label.split(' ')[0]} category`)!.click();
+    (await app.sent()).flush({ error: { code, message } }, { status, statusText: 'Refused' });
+
+    await vi.waitFor(() => expect(app.reads(LIST)).toBe(1));
+    await app.shows(() => expect(app.categories()).toHaveLength(2));
+    expect(app.text('dialog [role="alert"]')).toBe(message);
+  });
+
+  it('says a deleted category will be restored with its Medicine, and shows both', async () => {
+    const gone = { ...medicine('Zincovit', 'Zinc'), deleted: true };
+    const app = await open('/medicine-master', DELETER, {
+      categories: [ZINC],
+      medicines: [gone],
+    });
+    await askCategory(app, 'Restore Zincovit');
+    expect(app.text('dialog p')).toContain('The Zinc category is deleted, and is restored too.');
+
+    app.button('Restore medicine')!.click();
+    (await app.sent()).flush({
+      category: category('Zinc'),
+      medicine: { ...gone, deleted: false },
+    });
+
+    await app.shows(() => {
+      expect(app.categories()).toEqual(['Zinc 1 medicine']);
+      expect(deletedCategories(app)).toEqual([]);
+      expect(names(app)).toEqual(['Zincovit']);
+    });
+  });
+
+  it('says beside Category that a typed category was deleted', async () => {
+    const app = await open();
+    await app.openForm();
+    fill(app);
+
+    app.save();
+    const error = {
+      code: 'category_deleted',
+      message: 'This category was deleted.',
+    };
+    (await app.sent()).flush({ error }, { status: 409, statusText: 'Conflict' });
+
+    expect(app.reads()).toBe(1);
+    await app.shows(() => expect(app.errorOf('Category')).toBe(error.message));
+    expect(app.field('Name').value).toBe('Cetzine');
   });
 });

@@ -48,6 +48,8 @@ type CategoryToUse = Entity<MedicineCategory> | MedicineCategory;
 /** The changes to a Medicine, and the category it is to be under. */
 export interface MedicineChange {
   category: CategoryToUse;
+  /** Saved to that category too, if it is one already stored. */
+  categoryChanges?: Partial<MedicineCategory>;
   medicine: Partial<Omit<Medicine, 'categoryId'>>;
 }
 
@@ -108,7 +110,10 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
       if (!current) return undefined;
       const result = change(current, list);
       if (!isSaved<MedicineChange>(result)) return result;
-      const category = await findOrAddCategory(categories, result.category);
+      let category = await findOrAddCategory(categories, result.category);
+      if (result.categoryChanges) {
+        category = (await categories.update(category.id, result.categoryChanges))!;
+      }
       const changes = { ...result.medicine, categoryId: category.id };
       const medicine = (await medicines.update(id, changes))!;
       return { category, medicine };
@@ -127,23 +132,24 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
       ),
     ),
   /**
-   * Changes a category, deleted or not, in one save with reading the others.
-   * Undefined when there is no such category.
+   * Changes a category, deleted or not, in one save with reading the others and
+   * the Medicines. Undefined when there is no such category.
    */
   changeCategory: <Refusal extends Refusing>(
     id: string,
     change: (
       category: Entity<MedicineCategory>,
-      all: Entity<MedicineCategory>[],
+      { categories, medicines }: MedicineList,
     ) => Partial<MedicineCategory> | Refusal,
   ) =>
-    store.transaction((tx) =>
-      changeUnlessRefused<MedicineCategory, Refusal>(
+    store.transaction(async (tx) => {
+      const medicines = await tx.repository<Medicine>('medicines').list();
+      return changeUnlessRefused<MedicineCategory, Refusal>(
         tx.repository<MedicineCategory>('medicineCategories'),
         id,
-        change,
-      ),
-    ),
+        (category, categories) => change(category, { categories, medicines }),
+      );
+    }),
 });
 
 export type MedicineRepository = ReturnType<typeof medicineRepository>;

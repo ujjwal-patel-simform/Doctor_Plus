@@ -52,6 +52,31 @@
 }
 @if (list()) {
 @if (showDeleted()) {
+<section class="deleted" aria-labelledby="deleted-categories">
+  <h2 id="deleted-categories">Deleted Categories</h2>
+  @if (deletedCategories().length) {
+  <ul>
+    @for (category of deletedCategories(); track category.id) {
+    <li>
+      <span>{{ category.name }}</span>
+      @if (mayDelete()) {
+      <button
+        type="button"
+        class="btn"
+        [attr.data-restore-category]="category.id"
+        [attr.aria-label]="'Restore ' + category.name + ' category'"
+        (click)="askCategory('restore', category)"
+      >
+        Restore
+      </button>
+      }
+    </li>
+    }
+  </ul>
+  } @else {
+  <p class="muted">No deleted categories.</p>
+  }
+</section>
 <section class="deleted" aria-labelledby="deleted-medicines">
   <h2 id="deleted-medicines">Deleted Medicines</h2>
   @if (deleted().length) {
@@ -59,7 +84,7 @@
     @for (gone of deleted(); track gone.medicine.id) {
     <li>
       <span>{{ gone.name }}</span>
-      <span class="muted">{{ gone.category }}</span>
+      <span class="muted">{{ gone.category.name }}</span>
       @if (mayDelete()) {
       <button
         type="button"
@@ -127,8 +152,23 @@
     >
       Rename
     </button>
+    } @if (mayDelete()) {
+    <button
+      type="button"
+      class="btn"
+      [attr.data-delete-category]="category.id"
+      [attr.aria-label]="'Delete ' + category.name + ' category'"
+      (click)="askCategory('delete', category, category.total)"
+    >
+      Delete
+    </button>
     }
   </div>
+  @if (blocked() === category.id && category.total) {
+  <p class="error blocked" role="alert">
+    Move or delete the medicines in {{ category.name }} first.
+  </p>
+  }
   <div class="panel" [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
     @if (category.medicines.length) {
     <table [attr.aria-labelledby]="'category-name-' + category.id">
@@ -171,7 +211,7 @@
                 class="btn"
                 [attr.data-delete]="medicine.id"
                 [attr.aria-label]="'Delete ' + fullName(medicine)"
-                (click)="ask('delete', medicine, category.name)"
+                (click)="ask('delete', medicine, category)"
               >
                 Delete
               </button>

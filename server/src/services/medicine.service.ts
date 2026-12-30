@@ -2,7 +2,6 @@ import type { Entity } from '../repositories/repository.js';
 import type {
   Medicine,
   MedicineCategory,
-  MedicineList,
   MedicineRepository,
 } from '../repositories/medicine.repository.js';
 
@@ -42,9 +41,15 @@ const detailsTaken = (others: Medicine[], details: MedicineDetails) =>
       same(other.form, details.form),
   );
 
-/** The category of this name, or the fields of one to create. */
-const categoryNamed = (categories: Entity<MedicineCategory>[], name: string, addedById: string) =>
-  categories.find((other) => same(other.name, name)) ?? { name, deleted: false, addedById };
+/**
+ * The category of this name, or the fields of one to create. A deleted one
+ * cannot have a Medicine put in it.
+ */
+const categoryNamed = (categories: Entity<MedicineCategory>[], name: string, addedById: string) => {
+  const found = categories.find((other) => same(other.name, name));
+  if (found?.deleted) return 'category_deleted';
+  return found ?? { name, deleted: false, addedById };
+};
 
 /** The category a Medicine is under. */
 const categoryOf = (categories: Entity<MedicineCategory>[], { categoryId }: Medicine) =>
@@ -86,16 +91,19 @@ const updatedBy = (editorId: string) => ({
   lastUpdatedById: editorId,
 });
 
-/** The change that marks a Medicine deleted or not, leaving its category as it is. */
-const markDeleted = (
-  medicine: Medicine,
-  { categories }: MedicineList,
-  deleted: boolean,
-  editorId: string,
-) => ({
-  category: categoryOf(categories, medicine),
-  medicine: { deleted, ...updatedBy(editorId) },
+/** The change that marks a record deleted or not. */
+const markedDeleted = (deleted: boolean, editorId: string) => ({
+  deleted,
+  ...updatedBy(editorId),
 });
+
+/** What a change to one category came to: it, or why there is none. */
+function categoryOutcome<Refusal extends string>(
+  result: Entity<MedicineCategory> | Refusal | undefined,
+) {
+  if (result === undefined) return 'category_not_found';
+  return typeof result === 'string' ? result : describeCategory(result);
+}
 
 /** What a change to one Medicine came to: it and its category, or why there is none. */
 function outcome<Refusal extends string>(
@@ -121,10 +129,13 @@ export const medicineService = (repository: MedicineRepository) => ({
    * counting Inactive and Deleted ones, across all categories.
    */
   async add({ category, ...fields }: NewMedicine, addedById: string) {
-    const result = await repository.add<'medicine_exists'>(({ categories, medicines }) => {
+    type Refusal = 'medicine_exists' | 'category_deleted';
+    const result = await repository.add<Refusal>(({ categories, medicines }) => {
       if (detailsTaken(medicines, fields)) return 'medicine_exists';
+      const under = categoryNamed(categories, category, addedById);
+      if (under === 'category_deleted') return under;
       return {
-        category: categoryNamed(categories, category, addedById),
+        category: under,
         medicine: { ...spelledAsStored(medicines, fields), deleted: false, addedById },
       };
     });
@@ -137,17 +148,20 @@ export const medicineService = (repository: MedicineRepository) => ({
    * it keeps the one it has.
    */
   async edit(id: string, { category, status, ...fields }: MedicineEdit, editorId: string) {
-    const result = await repository.change<'medicine_exists' | 'medicine_not_found'>(
+    type Refusal = 'medicine_exists' | 'medicine_not_found' | 'category_deleted';
+    const result = await repository.change<Refusal>(
       id,
       (medicine, { categories, medicines }) => {
         if (medicine.deleted) return 'medicine_not_found';
         const others = medicines.filter((other) => other.id !== id);
         if (detailsTaken(others, fields)) return 'medicine_exists';
+        const under =
+          category === undefined
+            ? categoryOf(categories, medicine)
+            : categoryNamed(categories, category, editorId);
+        if (under === 'category_deleted') return under;
         return {
-          category:
-            category === undefined
-              ? categoryOf(categories, medicine)
-              : categoryNamed(categories, category, editorId),
+          category: under,
           medicine: {
             ...spelledAsStored(others, fields),
             status: status ?? medicine.status,
@@ -161,16 +175,29 @@ export const medicineService = (repository: MedicineRepository) => ({
 
   /** Marks a Medicine deleted, keeping its record. */
   async remove(id: string, editorId: string) {
-    const result = await repository.change<'medicine_not_found'>(id, (medicine, list) =>
-      medicine.deleted ? 'medicine_not_found' : markDeleted(medicine, list, true, editorId),
-    );
+    const result = await repository.change<'medicine_not_found'>(id, (medicine, { categories }) => {
+      if (medicine.deleted) return 'medicine_not_found';
+      return {
+        category: categoryOf(categories, medicine),
+        medicine: markedDeleted(true, editorId),
+      };
+    });
     return outcome(result);
   },
 
-  /** Brings back a deleted Medicine as it was. */
+  /** Brings back a deleted Medicine as it was, and its category if that is deleted. */
   async restore(id: string, editorId: string) {
-    const result = await repository.change<'medicine_not_deleted'>(id, (medicine, list) =>
-      medicine.deleted ? markDeleted(medicine, list, false, editorId) : 'medicine_not_deleted',
+    const result = await repository.change<'medicine_not_deleted'>(
+      id,
+      (medicine, { categories }) => {
+        if (!medicine.deleted) return 'medicine_not_deleted';
+        const category = categoryOf(categories, medicine);
+        return {
+          category,
+          categoryChanges: category.deleted ? markedDeleted(false, editorId) : undefined,
+          medicine: markedDeleted(false, editorId),
+        };
+      },
     );
     return outcome(result);
   },
@@ -190,15 +217,38 @@ export const medicineService = (repository: MedicineRepository) => ({
   async renameCategory(id: string, name: string, editorId: string) {
     const result = await repository.changeCategory<'category_exists' | 'category_not_found'>(
       id,
-      (category, all) => {
+      (category, { categories }) => {
         if (category.deleted) return 'category_not_found';
-        const others = all.filter((other) => other.id !== id);
+        const others = categories.filter((other) => other.id !== id);
         if (nameTaken(others, name)) return 'category_exists';
         return { name, ...updatedBy(editorId) };
       },
     );
-    if (result === undefined) return 'category_not_found';
-    return typeof result === 'string' ? result : describeCategory(result);
+    return categoryOutcome(result);
+  },
+
+  /**
+   * Marks a category deleted, keeping its record. Every Medicine in it,
+   * Inactive ones included, must be deleted first.
+   */
+  async removeCategory(id: string, editorId: string) {
+    type Refusal = 'category_has_medicines' | 'category_not_found';
+    const result = await repository.changeCategory<Refusal>(id, (category, { medicines }) => {
+      if (category.deleted) return 'category_not_found';
+      if (medicines.some((medicine) => medicine.categoryId === id && !medicine.deleted)) {
+        return 'category_has_medicines';
+      }
+      return markedDeleted(true, editorId);
+    });
+    return categoryOutcome(result);
+  },
+
+  /** Brings back a deleted category. Its deleted Medicines stay deleted. */
+  async restoreCategory(id: string, editorId: string) {
+    const result = await repository.changeCategory<'category_not_deleted'>(id, (category) =>
+      category.deleted ? markedDeleted(false, editorId) : 'category_not_deleted',
+    );
+    return categoryOutcome(result);
   },
 });
 

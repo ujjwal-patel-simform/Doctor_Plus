@@ -24,6 +24,7 @@ type Errors = Partial<Record<keyof NewMedicine | 'whole', string>>;
 
 function errorsIn(error: HttpErrorResponse): Errors {
   if (codeOf(error) === 'medicine_exists') return { name: messageFor(error) };
+  if (codeOf(error) === 'category_deleted') return { category: messageFor(error) };
   return errorsByField(error, 'whole');
 }
 
@@ -95,9 +96,10 @@ export class MedicineForm {
         this.closed.emit();
       },
       error: (error: HttpErrorResponse) => {
-        // The Medicine may be gone, or one with these details not yet shown.
-        const code = codeOf(error);
-        if (code === 'not_found' || code === 'medicine_exists') this.stale.emit();
+        // The Medicine may be gone, or one with these details, or the category's
+        // deletion, not yet shown.
+        const stale = ['not_found', 'medicine_exists', 'category_deleted'];
+        if (stale.includes(codeOf(error) as string)) this.stale.emit();
         this.refuse(errorsIn(error));
       },
     });

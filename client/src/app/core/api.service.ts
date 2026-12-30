@@ -146,7 +146,9 @@ export interface SavedMedicine {
 }
 
 /** As a new Medicine, but a category that was not changed is left out, and kept. */
-export type MedicineEdit = Omit<NewMedicine, 'category'> & { category?: string };
+export type MedicineEdit = Omit<NewMedicine, 'category'> & {
+  category?: string;
+};
 
 export interface Health {
   status: 'ok' | 'degraded';
@@ -158,7 +160,9 @@ export const SESSION_URL = '/api/session';
 
 /** Set on a request whose failure the page shows itself, so no pop-up is needed. */
 export const SHOWN_BY_CALLER = new HttpContextToken(() => false);
-const shownByCaller = () => ({ context: new HttpContext().set(SHOWN_BY_CALLER, true) });
+const shownByCaller = () => ({
+  context: new HttpContext().set(SHOWN_BY_CALLER, true),
+});
 
 /** Every call to the API goes through here. */
 @Injectable({ providedIn: 'root' })
@@ -198,7 +202,9 @@ export class ApiService {
 
   /** Replaces the four actions of one Role and Module. */
   setRights(roleId: string, module: Module, actions: Action[]): Observable<Role> {
-    return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, { actions });
+    return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, {
+      actions,
+    });
   }
 
   users(): Observable<{ users: User[] }> {
@@ -307,6 +313,17 @@ export class ApiService {
   renameMedicineCategory(id: string, name: string): Observable<MedicineCategory> {
     const url = `/api/medicines/categories/${encodeURIComponent(id)}`;
     return this.http.put<MedicineCategory>(url, { name }, shownByCaller());
+  }
+
+  /** Keeps the category's record, so that it can be restored. */
+  deleteMedicineCategory(id: string): Observable<MedicineCategory> {
+    const url = `/api/medicines/categories/${encodeURIComponent(id)}`;
+    return this.http.delete<MedicineCategory>(url, shownByCaller());
+  }
+
+  restoreMedicineCategory(id: string): Observable<MedicineCategory> {
+    const url = `/api/medicines/categories/${encodeURIComponent(id)}/restore`;
+    return this.http.post<MedicineCategory>(url, {}, shownByCaller());
   }
 
   signOut(): Observable<void> {

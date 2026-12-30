@@ -34,6 +34,10 @@ export interface RenameCategoryInput extends NewCategoryInput {
   params: z.infer<typeof categoryParams>;
 }
 
+export interface CategoryInput {
+  params: z.infer<typeof categoryParams>;
+}
+
 export interface NewMedicineInput {
   body: z.infer<typeof newMedicine>;
 }
@@ -66,6 +70,18 @@ export function medicineRoutes(controller: MedicineController): Router {
     requireRight('edit', 'medicine-master'),
     validate({ params: categoryParams, body: categoryName }),
     controller.renameCategory,
+  );
+  router.delete(
+    '/categories/:categoryId',
+    requireRight('delete', 'medicine-master'),
+    validate({ params: categoryParams }),
+    controller.removeCategory,
+  );
+  router.post(
+    '/categories/:categoryId/restore',
+    requireRight('delete', 'medicine-master'),
+    validate({ params: categoryParams }),
+    controller.restoreCategory,
   );
   router.put(
     '/:medicineId',

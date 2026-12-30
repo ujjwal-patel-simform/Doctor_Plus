@@ -69,7 +69,8 @@ export class Confirm<Changed> {
           this.closed.emit();
         },
         error: (error: HttpErrorResponse) => {
-          if (['not_found', 'not_deleted'].includes(codeOf(error) as string)) this.stale.emit();
+          const stale = ['not_found', 'not_deleted', 'category_has_medicines'];
+          if (stale.includes(codeOf(error) as string)) this.stale.emit();
           this.saving.set(false);
           this.error.set(messageFor(error));
         },
