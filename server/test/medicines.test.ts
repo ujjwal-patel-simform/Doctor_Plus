@@ -592,10 +592,10 @@ describe('Deleting and restoring a Medicine', () => {
     const other = await agent.post(URL).send({ ...CROCIN, name: 'Dolo' });
     const taken = await agent.put(`${URL}/${other.body.medicine.id}`).send(CROCIN);
 
-    expect(taken.body.error.code).toBe('medicine_exists');
+    expect(taken.body.error.code).toBe('deleted_medicine_details');
     expect(edited.status).toBe(404);
     expect(added.status).toBe(409);
-    expect(added.body.error.code).toBe('medicine_exists');
+    expect(added.body.error.code).toBe('medicine_deleted');
   });
 
   it('cannot delete twice, or restore what is not deleted', async () => {
@@ -731,26 +731,6 @@ describe('Deleting and restoring a Medicine category', () => {
     expect([renamed.status, again.status]).toEqual([404, 404]);
   });
 
-  it('keeps its name taken, for a new category and for a Medicine', async () => {
-    const { agent } = await withBothDeleted();
-    const dolo = { ...CROCIN, name: 'Dolo' };
-    const other = await agent.post(URL).send({ ...dolo, category: 'Fever' });
-    const before = (await agent.get(URL)).body;
-
-    const category = await agent.post(CATEGORIES).send({ name: 'pain killer' });
-    const added = await agent.post(URL).send({ ...dolo, name: 'Brufen', category: 'PAIN KILLER' });
-    const edited = await agent.put(`${URL}/${other.body.medicine.id}`).send(dolo);
-
-    expect(category.body.error.code).toBe('category_exists');
-    for (const response of [added, edited]) {
-      expect(response.status).toBe(409);
-      expect(response.body).toEqual({
-        error: { code: 'category_deleted', message: 'This category was deleted.' },
-      });
-    }
-    expect((await agent.get(URL)).body).toEqual(before);
-  });
-
   it('cannot delete or restore what there is none of', async () => {
     const agent = await doctor();
 
@@ -793,5 +773,131 @@ describe('Deleting and restoring a Medicine category', () => {
 
     expect((await manager.delete(url)).status).toBe(status);
     expect((await manager.post(restore)).status).toBe(status);
+  });
+});
+
+describe('Entering a deleted name', () => {
+  const ASK = 'This was deleted. Ask someone who can restore it.';
+  const DOLO = { ...CROCIN, name: 'Dolo', category: 'Fever' };
+
+  /**
+   * A Doctor with Crocin and its category Pain Killer deleted, and Dolo under
+   * Fever kept. `keepCategory` leaves Pain Killer not deleted.
+   */
+  async function withDeleted({ keepCategory = false } = {}) {
+    const app = await appOn(await tempDir());
+    const agent = await signedIn(app);
+    const crocin = (await agent.post(URL).send(CROCIN)).body;
+    const dolo = (await agent.post(URL).send(DOLO)).body;
+    await agent.delete(`${URL}/${crocin.medicine.id}`);
+    if (!keepCategory) await agent.delete(`${CATEGORIES}/${crocin.category.id}`);
+    const before = (await agent.get(URL)).body;
+    return {
+      ...{ app, agent, before },
+      medicine: { ...crocin.medicine, deleted: true },
+      category: { ...crocin.category, deleted: !keepCategory },
+      doloUrl: `${URL}/${dolo.medicine.id}`,
+      feverUrl: `${CATEGORIES}/${dolo.category.id}`,
+    };
+  }
+
+  const SHOUTED = { ...CROCIN, name: ' CROCIN ', category: 'Fever', form: 'tablet' };
+
+  it('when adding a Medicine, answers with it and its category, to restore', async () => {
+    const { agent, before, medicine, category } = await withDeleted();
+
+    const response = await agent.post(URL).send(SHOUTED);
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toEqual({
+      code: 'medicine_deleted',
+      message: 'This medicine was deleted. Restore it instead.',
+      medicine,
+      category,
+    });
+    expect((await agent.get(URL)).body).toEqual(before);
+  });
+
+  it('when adding a category, or a Medicine under it, answers with the category', async () => {
+    const { agent, before, category } = await withDeleted();
+
+    const responses = [
+      await agent.post(CATEGORIES).send({ name: 'pain  killer' }),
+      await agent.post(URL).send({ ...CROCIN, name: 'Brufen', category: 'PAIN KILLER' }),
+    ];
+
+    for (const response of responses) {
+      expect(response.status).toBe(409);
+      expect(response.body.error).toEqual({
+        code: 'category_deleted',
+        message: 'This category was deleted. Restore it instead.',
+        category,
+      });
+    }
+    expect((await agent.get(URL)).body).toEqual(before);
+  });
+
+  it('gives the Medicine refusal when the category would be refused too', async () => {
+    const { agent } = await withDeleted();
+    await agent.post(URL).send({ ...DOLO, name: 'Ors' });
+
+    const deleted = await agent.post(URL).send(CROCIN);
+    const live = await agent.post(URL).send({ ...DOLO, category: 'Pain Killer' });
+
+    expect(deleted.body.error.code).toBe('medicine_deleted');
+    expect(live.body.error.code).toBe('medicine_exists');
+  });
+
+  it('when editing or renaming, says so without the record', async () => {
+    const { agent, before, doloUrl, feverUrl } = await withDeleted();
+    const details = {
+      code: 'deleted_medicine_details',
+      message: 'A deleted medicine has these details. Restore it or change them.',
+    };
+    const name = {
+      code: 'deleted_category_name',
+      message: 'A deleted category has this name. Restore it or choose another.',
+    };
+
+    const responses = [
+      await agent.put(doloUrl).send({ ...CROCIN, category: 'Fever' }),
+      await agent.put(doloUrl).send({ ...DOLO, category: 'Pain Killer' }),
+      await agent.put(feverUrl).send({ name: 'Pain Killer' }),
+    ];
+
+    expect(responses.map((response) => response.status)).toEqual([409, 409, 409]);
+    expect(responses.map((response) => response.body.error)).toEqual([details, name, name]);
+    expect((await agent.get(URL)).body).toEqual(before);
+  });
+
+  it('tells whoever cannot restore it to ask someone who can', async () => {
+    const { app, doloUrl, feverUrl } = await withDeleted();
+    const manager = await managerWith(app, ['view', 'add', 'edit']);
+    const medicine = { code: 'medicine_deleted_ask', message: ASK };
+    const category = { code: 'category_deleted_ask', message: ASK };
+
+    const responses = [
+      await manager.post(URL).send(CROCIN),
+      await manager.put(doloUrl).send({ ...CROCIN, category: 'Fever' }),
+      await manager.post(CATEGORIES).send({ name: 'Pain Killer' }),
+      await manager.post(URL).send({ ...DOLO, name: 'Ors', category: 'Pain Killer' }),
+      await manager.put(feverUrl).send({ name: 'Pain Killer' }),
+    ];
+
+    expect(responses.map((response) => response.body.error)).toEqual([
+      medicine,
+      medicine,
+      category,
+      category,
+      category,
+    ]);
+  });
+
+  it('still refuses a Deleted Medicine whose category is kept', async () => {
+    const { agent, medicine, category } = await withDeleted({ keepCategory: true });
+
+    const response = await agent.post(URL).send(CROCIN);
+
+    expect(response.body.error).toMatchObject({ medicine, category });
   });
 });

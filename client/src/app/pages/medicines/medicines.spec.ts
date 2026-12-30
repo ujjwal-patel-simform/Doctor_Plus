@@ -1063,17 +1063,203 @@ describe('Medicine master page', () => {
     });
   });
 
-  it('says beside Category that a typed category was deleted', async () => {
-    const app = await open();
+  const ADDER: Action[] = ['view', 'add', 'delete'];
+  const OLD = { ...medicine('Zincovit', 'Zinc', '5 mg', 'Tablet'), deleted: true };
+  const WITH_ZINC = {
+    categories: [...LIST.categories, ZINC],
+    medicines: [...LIST.medicines, OLD],
+  };
+  const MEDICINE_GONE = {
+    code: 'medicine_deleted',
+    message: 'This medicine was deleted. Restore it instead.',
+    medicine: OLD,
+    category: ZINC,
+  };
+  const CATEGORY_GONE = {
+    code: 'category_deleted',
+    message: 'This category was deleted. Restore it instead.',
+    category: ZINC,
+  };
+  const TYPED = { Name: 'Zincovit', Category: 'zinc', Strength: '5 mg', Form: 'Tablet' };
+  const restoreInForm = (app: Page) =>
+    app.element.querySelector<HTMLButtonElement>('dialog button[data-restore-instead]');
+  const dialogs = (app: Page) => app.all('dialog');
+
+  /** Sends what was typed, and refuses it. */
+  const refuseWith = async (app: Page, error: object) => {
+    app.save();
+    (await app.sent()).flush({ error }, { status: 409, statusText: 'Conflict' });
+  };
+
+  /** Fills the add-medicine popup, and waits for the offer the refusal brings. */
+  const offered = async (error: object, list: object = WITH_ZINC) => {
+    const app = await open('/medicine-master', ADDER, list);
+    await app.openForm();
+    for (const [label, value] of Object.entries(TYPED)) app.type(label, value);
+    await refuseWith(app, error);
+    app.reads(WITH_ZINC);
+    await app.shows(() => expect(restoreInForm(app)).not.toBeNull());
+    return app;
+  };
+
+  it.each([
+    ['is listed', WITH_ZINC],
+    ['is not yet listed', LIST],
+  ])('restores from the add popup a Medicine that %s', async (_, list) => {
+    const app = await offered(MEDICINE_GONE, list);
+    expect(app.errorOf('Name')).toBe(MEDICINE_GONE.message);
+
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(app.text('dialog h2')).toBe('Restore medicine'));
+    // What was typed is discarded with the add popup.
+    expect(dialogs(app)).toHaveLength(1);
+    expect(app.text('dialog p')).toContain('The Zinc category is deleted, and is restored too.');
+    app.button('Restore medicine')!.click();
+    const request = await app.sent();
+
+    expect(request.request.url).toBe('/api/medicines/Zincovit%205%20mg/restore');
+    request.flush({ category: category('Zinc'), medicine: { ...OLD, deleted: false } });
+    await app.shows(() => {
+      expect(app.categories()).toContain('Zinc 1 medicine');
+      expect(app.text('[role="status"].done')).toBe('Zincovit 5 mg Tablet was restored.');
+    });
+    await app.shows(() =>
+      expect(document.activeElement).toBe(app.labelled('Delete Zincovit 5 mg Tablet')),
+    );
+  });
+
+  it('focuses Add medicine when restoring the Medicine is cancelled', async () => {
+    const app = await offered(MEDICINE_GONE);
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(app.text('dialog h2')).toBe('Restore medicine'));
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(dialogs(app)).toHaveLength(0));
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add medicine')));
+  });
+
+  it('restores a category over the add-medicine popup, which can then be saved', async () => {
+    const app = await offered(CATEGORY_GONE);
+    expect(app.errorOf('Category')).toBe(CATEGORY_GONE.message);
+
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(dialogs(app)).toHaveLength(2));
+    app.button('Restore category')!.click();
+    const request = await app.sent();
+
+    expect(request.request.url).toBe('/api/medicines/categories/Zinc/restore');
+    request.flush(category('Zinc'));
+    await app.shows(() => {
+      expect(dialogs(app)).toHaveLength(1);
+      expect(app.text('dialog [role="status"]')).toBe('Zinc was restored.');
+      expect(app.categories()).toContain('Zinc 0 medicines');
+    });
+    expect(restoreInForm(app)).toBeNull();
+    expect(app.errorOf('Category')).toBeNull();
+    for (const [label, value] of Object.entries(TYPED)) expect(app.field(label).value).toBe(value);
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Save medicine')));
+    app.save();
+    expect((await app.sent()).request.body).toMatchObject({ category: 'zinc' });
+  });
+
+  it('keeps the offer when restoring the category is cancelled', async () => {
+    const app = await offered(CATEGORY_GONE);
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(dialogs(app)).toHaveLength(2));
+
+    dialogs(app)[1]!.querySelector<HTMLButtonElement>('form button[type="button"]')!.click();
+
+    await app.shows(() => expect(dialogs(app)).toHaveLength(1));
+    expect(app.field('Name').value).toBe('Zincovit');
+    await app.shows(() => expect(document.activeElement).toBe(restoreInForm(app)));
+  });
+
+  it.each([
+    [MEDICINE_GONE, 'Name', 'Dolo'],
+    [MEDICINE_GONE, 'Strength', '10 mg'],
+    [MEDICINE_GONE, 'Form', 'Syrup'],
+    [CATEGORY_GONE, 'Category', 'Fever'],
+  ])('removes the offer of %# when %s is changed', async (error, label, value) => {
+    const app = await offered(error);
+
+    app.type(label, value);
+
+    await app.shows(() => expect(restoreInForm(app)).toBeNull());
+  });
+
+  it('keeps the offer when a field not refused is changed', async () => {
+    const app = await offered(CATEGORY_GONE);
+
+    app.type('Name', 'Zinc plus');
+    await app.shows(() => expect(restoreInForm(app)).not.toBeNull());
+  });
+
+  it('restores a category from the Add category popup, discarding what was typed', async () => {
+    const app = await open('/medicine-master', ADDER, WITH_ZINC);
+    await openCategoryForm(app, 'Add category');
+    app.type('Name', 'zinc');
+    saveCategory(app);
+    (await app.sent()).flush({ error: CATEGORY_GONE }, { status: 409, statusText: 'Conflict' });
+    app.reads();
+    await app.shows(() => expect(restoreInForm(app)).not.toBeNull());
+    expect(app.text('dialog [role="alert"]')).toBe(CATEGORY_GONE.message);
+
+    restoreInForm(app)!.click();
+    await app.shows(() => expect(app.text('dialog h2')).toBe('Restore category'));
+    expect(dialogs(app)).toHaveLength(1);
+    app.button('Restore category')!.click();
+    (await app.sent()).flush(category('Zinc'));
+
+    await app.shows(() => expect(app.text('[role="status"].done')).toBe('Zinc was restored.'));
+    await app.shows(() => expect(document.activeElement).toBe(app.toggle('Zinc')));
+  });
+
+  it('removes the offer in the category popup when the name is changed', async () => {
+    const app = await open('/medicine-master', ADDER, WITH_ZINC);
+    await openCategoryForm(app, 'Add category');
+    saveCategory(app);
+    (await app.sent()).flush({ error: CATEGORY_GONE }, { status: 409, statusText: 'Conflict' });
+    await app.shows(() => expect(restoreInForm(app)).not.toBeNull());
+
+    app.type('Name', 'Zinc plus');
+
+    await app.shows(() => expect(restoreInForm(app)).toBeNull());
+  });
+
+  const ASK = 'This was deleted. Ask someone who can restore it.';
+
+  it.each([
+    ['medicine_deleted_ask', ASK, 'Name'],
+    ['category_deleted_ask', ASK, 'Category'],
+    ['deleted_medicine_details', 'A deleted medicine has these details.', 'Name'],
+    ['deleted_category_name', 'A deleted category has this name.', 'Category'],
+  ])('says %s beside its field, without Restore', async (code, message, label) => {
+    const app = await open('/medicine-master', ['view', 'add']);
     await app.openForm();
     fill(app);
 
-    app.save();
-    const error = { code: 'category_deleted', message: 'This category was deleted.' };
-    (await app.sent()).flush({ error }, { status: 409, statusText: 'Conflict' });
+    await refuseWith(app, { code, message });
 
     expect(app.reads()).toBe(1);
-    await app.shows(() => expect(app.errorOf('Category')).toBe(error.message));
+    await app.shows(() => expect(app.errorOf(label)).toBe(message));
+    expect(restoreInForm(app)).toBeNull();
     expect(app.field('Name').value).toBe('Cetzine');
+  });
+
+  it.each([
+    ['category_deleted_ask', ASK],
+    ['deleted_category_name', 'A deleted category has this name.'],
+  ])('says %s in the category popup, without Restore', async (code, message) => {
+    const app = await open('/medicine-master', ['view', 'edit']);
+    await openCategoryForm(app, 'Rename antibiotics');
+
+    saveCategory(app);
+    (await app.sent()).flush({ error: { code, message } }, { status: 409, statusText: 'Conflict' });
+
+    expect(app.reads()).toBe(1);
+    await app.shows(() => expect(app.text('dialog [role="alert"]')).toBe(message));
+    expect(app.field('Name').getAttribute('aria-invalid')).toBe('true');
+    expect(restoreInForm(app)).toBeNull();
   });
 });

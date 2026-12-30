@@ -80,7 +80,7 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
    * what is there. `create` returns them, or a refusal, which is passed back and
    * saves nothing.
    */
-  add: <Refusal extends string>(create: (list: MedicineList) => NewRecords | Refusal) =>
+  add: <Refusal extends Refusing>(create: (list: MedicineList) => NewRecords | Refusal) =>
     store.transaction(async (tx) => {
       const categories = tx.repository<MedicineCategory>('medicineCategories');
       const medicines = tx.repository<Medicine>('medicines');
@@ -88,7 +88,7 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
         categories: await categories.list(),
         medicines: await medicines.list(),
       });
-      if (!isSaved<NewRecords>(result)) return result;
+      if (!isSaved<NewRecords>(result)) return result as Refusal;
       const category = await findOrAddCategory(categories, result.category);
       const medicine = await medicines.add({ ...result.medicine, categoryId: category.id });
       return { category, medicine };
@@ -98,7 +98,7 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
    * save with reading what is there. `change` returns both, or a refusal, which
    * is passed back and saves nothing. Undefined when there is no such Medicine.
    */
-  change: <Refusal extends string>(
+  change: <Refusal extends Refusing>(
     id: string,
     change: (medicine: Entity<Medicine>, list: MedicineList) => MedicineChange | Refusal,
   ) =>
@@ -109,7 +109,7 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
       const current = list.medicines.find((other) => other.id === id);
       if (!current) return undefined;
       const result = change(current, list);
-      if (!isSaved<MedicineChange>(result)) return result;
+      if (!isSaved<MedicineChange>(result)) return result as Refusal;
       let category = await findOrAddCategory(categories, result.category);
       if (result.categoryChanges) {
         category = (await categories.update(category.id, result.categoryChanges))!;

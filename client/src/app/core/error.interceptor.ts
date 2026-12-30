@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
-import { Disease, SESSION_URL, SHOWN_BY_CALLER } from './api.service';
+import { Disease, SESSION_URL, SHOWN_BY_CALLER, Medicine, MedicineCategory } from './api.service';
 import { ErrorNotice } from './error-notice.service';
 
 /**
@@ -70,6 +70,20 @@ export function errorsByField<Field extends string>(
   return { [whole]: messageFor(error) } as Partial<Record<Field, string>>;
 }
 
+/** A Deleted Medicine a refusal offers to restore, with its category. */
+export function deletedMedicineOf(
+  error: HttpErrorResponse,
+): { medicine: Medicine; category: MedicineCategory } | null {
+  const { code, medicine, category } = apiError(error) ?? {};
+  return code === 'medicine_deleted' && medicine && category ? { medicine, category } : null;
+}
+
+/** A Deleted Medicine category a refusal offers to restore. */
+export function deletedCategoryOf(error: HttpErrorResponse): MedicineCategory | null {
+  const { code, category } = apiError(error) ?? {};
+  return code === 'category_deleted' ? (category ?? null) : null;
+}
+
 /** The record a refusal is about, when the server sends it. */
 export function diseaseOf(error: HttpErrorResponse): Disease | null {
   return apiError(error)?.disease ?? null;
@@ -81,6 +95,8 @@ function apiError(error: HttpErrorResponse) {
     message?: unknown;
     details?: ReturnType<typeof detailsOf>;
     disease?: Disease;
+    medicine?: Medicine;
+    category?: MedicineCategory;
   };
   return (error.error as { error?: ApiError } | null)?.error;
 }

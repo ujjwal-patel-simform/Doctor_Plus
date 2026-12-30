@@ -13,7 +13,12 @@
     </button>
   </header>
   <!-- The server checks every field, so that each message is beside its field. -->
-  <form novalidate aria-labelledby="medicine-form" (submit)="save($event)">
+  <form
+    novalidate
+    aria-labelledby="medicine-form"
+    (input)="typed($event)"
+    (submit)="save($event)"
+  >
     <div class="fields">
       <div class="whole">
         <label for="medicine-name">Name</label>
@@ -27,7 +32,17 @@
         />
         @if (errors().name; as message) {
         <p id="medicine-name-error" class="error" role="alert">{{ message }}</p>
-        }
+        } @if (offered(); as offer) { @if (offer.medicine) {
+        <button
+          data-restore-instead
+          type="button"
+          class="btn"
+          aria-describedby="medicine-name-error"
+          (click)="restoreOffered(offer)"
+        >
+          Restore
+        </button>
+        } }
       </div>
       <div>
         <label for="medicine-category">Category</label>
@@ -47,7 +62,17 @@
         </datalist>
         @if (errors().category; as message) {
         <p id="medicine-category-error" class="error" role="alert">{{ message }}</p>
-        }
+        } @if (offered(); as offer) { @if (!offer.medicine) {
+        <button
+          data-restore-instead
+          type="button"
+          class="btn"
+          aria-describedby="medicine-category-error"
+          (click)="restoreOffered(offer)"
+        >
+          Restore
+        </button>
+        } }
       </div>
       <div>
         <label for="medicine-strength">Strength</label>
@@ -123,6 +148,7 @@
       @if (errors().whole; as message) {
       <p class="error whole" role="alert">{{ message }}</p>
       }
+      <p class="restored whole" role="status">{{ restored() }}</p>
     </div>
     <!-- Outside the part that scrolls, so that these are always in view. -->
     <div class="actions">
@@ -131,3 +157,12 @@
     </div>
   </form>
 </dialog>
+<!-- Outside that popup, so that its keys and submit do not reach it. -->
+@if (asking(); as open) {
+<app-confirm
+  [confirmation]="open"
+  (confirmed)="wasRestored($event)"
+  (stale)="stale.emit()"
+  (closed)="stopAsking()"
+/>
+}

@@ -1,4 +1,4 @@
-import type { Entity } from '../repositories/repository.js';
+import { isSaved, type Entity, type Refusing } from '../repositories/repository.js';
 import type {
   Medicine,
   MedicineCategory,
@@ -30,16 +30,49 @@ export type MedicineEdit = Omit<NewMedicine, 'category' | 'status'> &
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** The details are those of a Deleted Medicine, which restoring would bring back. */
+export interface MedicineDeleted {
+  refusal: 'medicine_deleted';
+  medicine: ReturnType<typeof describeMedicine>;
+  category: ReturnType<typeof describeCategory>;
+}
+
+/** The name is that of a Deleted Medicine category. */
+export interface CategoryDeleted {
+  refusal: 'category_deleted';
+  category: ReturnType<typeof describeCategory>;
+}
+
+const categoryDeleted = (category: Entity<MedicineCategory>): CategoryDeleted => ({
+  refusal: 'category_deleted',
+  category: describeCategory(category),
+});
+
 type MedicineDetails = Pick<Medicine, 'name' | 'strength' | 'form'>;
 
-/** No two Medicines share a name, Strength and Form, ignoring capitals. */
-const detailsTaken = (others: Medicine[], details: MedicineDetails) =>
-  others.some(
-    (other) =>
-      same(other.name, details.name) &&
-      same(other.strength, details.strength) &&
-      same(other.form, details.form),
+/**
+ * Why a Medicine cannot have these details, if another has them: no two share a
+ * name, Strength and Form, ignoring capitals.
+ */
+function detailsRefusal(
+  others: Entity<Medicine>[],
+  categories: Entity<MedicineCategory>[],
+  details: MedicineDetails,
+): 'medicine_exists' | MedicineDeleted | undefined {
+  const other = others.find(
+    (medicine) =>
+      same(medicine.name, details.name) &&
+      same(medicine.strength, details.strength) &&
+      same(medicine.form, details.form),
   );
+  if (!other) return undefined;
+  if (!other.deleted) return 'medicine_exists';
+  return {
+    refusal: 'medicine_deleted',
+    medicine: describeMedicine(other),
+    category: describeCategory(categoryOf(categories, other)),
+  };
+}
 
 /**
  * The category of this name, or the fields of one to create. A deleted one
@@ -47,7 +80,7 @@ const detailsTaken = (others: Medicine[], details: MedicineDetails) =>
  */
 const categoryNamed = (categories: Entity<MedicineCategory>[], name: string, addedById: string) => {
   const found = categories.find((other) => same(other.name, name));
-  if (found?.deleted) return 'category_deleted';
+  if (found?.deleted) return categoryDeleted(found);
   return found ?? { name, deleted: false, addedById };
 };
 
@@ -77,9 +110,15 @@ const describeBoth = (saved: {
   category: describeCategory(saved.category),
 });
 
-/** Category names are unique ignoring capitals, counting deleted ones. */
-const nameTaken = (others: MedicineCategory[], name: string) =>
-  others.some((other) => same(other.name, name));
+/**
+ * Why a category cannot have this name, if another has it: names are unique
+ * ignoring capitals, counting deleted ones.
+ */
+function nameRefusal(others: Entity<MedicineCategory>[], name: string) {
+  const other = others.find((category) => same(category.name, name));
+  if (!other) return undefined;
+  return other.deleted ? categoryDeleted(other) : 'category_exists';
+}
 
 /** The stored spelling of a value that differs only in capitals, or the value. */
 const storedSpelling = (medicines: Medicine[], field: 'form' | 'drugClass', value: string) =>
@@ -98,19 +137,19 @@ const markedDeleted = (deleted: boolean, editorId: string) => ({
 });
 
 /** What a change to one category came to: it, or why there is none. */
-function categoryOutcome<Refusal extends string>(
+function categoryOutcome<Refusal extends Refusing>(
   result: Entity<MedicineCategory> | Refusal | undefined,
 ) {
   if (result === undefined) return 'category_not_found';
-  return typeof result === 'string' ? result : describeCategory(result);
+  return isSaved<Entity<MedicineCategory>>(result) ? describeCategory(result) : result;
 }
 
 /** What a change to one Medicine came to: it and its category, or why there is none. */
-function outcome<Refusal extends string>(
+function outcome<Refusal extends Refusing>(
   result: Parameters<typeof describeBoth>[0] | Refusal | undefined,
 ) {
   if (result === undefined) return 'medicine_not_found';
-  return typeof result === 'string' ? result : describeBoth(result);
+  return isSaved<Parameters<typeof describeBoth>[0]>(result) ? describeBoth(result) : result;
 }
 
 export const medicineService = (repository: MedicineRepository) => ({
@@ -129,17 +168,18 @@ export const medicineService = (repository: MedicineRepository) => ({
    * counting Inactive and Deleted ones, across all categories.
    */
   async add({ category, ...fields }: NewMedicine, addedById: string) {
-    type Refusal = 'medicine_exists' | 'category_deleted';
+    type Refusal = 'medicine_exists' | MedicineDeleted | CategoryDeleted;
     const result = await repository.add<Refusal>(({ categories, medicines }) => {
-      if (detailsTaken(medicines, fields)) return 'medicine_exists';
+      const taken = detailsRefusal(medicines, categories, fields);
+      if (taken) return taken;
       const under = categoryNamed(categories, category, addedById);
-      if (under === 'category_deleted') return under;
+      if ('refusal' in under) return under;
       return {
         category: under,
         medicine: { ...spelledAsStored(medicines, fields), deleted: false, addedById },
       };
     });
-    return typeof result === 'string' ? result : describeBoth(result);
+    return isSaved<Parameters<typeof describeBoth>[0]>(result) ? describeBoth(result) : result;
   },
 
   /**
@@ -148,18 +188,19 @@ export const medicineService = (repository: MedicineRepository) => ({
    * it keeps the one it has.
    */
   async edit(id: string, { category, status, ...fields }: MedicineEdit, editorId: string) {
-    type Refusal = 'medicine_exists' | 'medicine_not_found' | 'category_deleted';
+    type Refusal = 'medicine_exists' | 'medicine_not_found' | MedicineDeleted | CategoryDeleted;
     const result = await repository.change<Refusal>(
       id,
       (medicine, { categories, medicines }) => {
         if (medicine.deleted) return 'medicine_not_found';
         const others = medicines.filter((other) => other.id !== id);
-        if (detailsTaken(others, fields)) return 'medicine_exists';
+        const taken = detailsRefusal(others, categories, fields);
+        if (taken) return taken;
         const under =
           category === undefined
             ? categoryOf(categories, medicine)
             : categoryNamed(categories, category, editorId);
-        if (under === 'category_deleted') return under;
+        if ('refusal' in under) return under;
         return {
           category: under,
           medicine: {
@@ -204,10 +245,11 @@ export const medicineService = (repository: MedicineRepository) => ({
 
   /** Adds a category with no Medicines. The name must already be tidied. */
   async addCategory(name: string, addedById: string) {
-    const result = await repository.addCategory<'category_exists'>((all) =>
-      nameTaken(all, name) ? 'category_exists' : { name, deleted: false, addedById },
+    const result = await repository.addCategory<'category_exists' | CategoryDeleted>(
+      (all) => nameRefusal(all, name) ?? { name, deleted: false, addedById },
     );
-    return typeof result === 'string' ? result : describeCategory(result);
+    // The result is never undefined here, as nothing is looked up by id.
+    return categoryOutcome(result);
   },
 
   /**
@@ -215,13 +257,13 @@ export const medicineService = (repository: MedicineRepository) => ({
    * stay under it. The name must already be tidied.
    */
   async renameCategory(id: string, name: string, editorId: string) {
-    const result = await repository.changeCategory<'category_exists' | 'category_not_found'>(
+    type Refusal = 'category_exists' | 'category_not_found' | CategoryDeleted;
+    const result = await repository.changeCategory<Refusal>(
       id,
       (category, { categories }) => {
         if (category.deleted) return 'category_not_found';
         const others = categories.filter((other) => other.id !== id);
-        if (nameTaken(others, name)) return 'category_exists';
-        return { name, ...updatedBy(editorId) };
+        return nameRefusal(others, name) ?? { name, ...updatedBy(editorId) };
       },
     );
     return categoryOutcome(result);

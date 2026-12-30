@@ -19,6 +19,7 @@ import { CurrentSession } from '../../core/current-session.service';
 import { Confirm, Confirmable, Confirmation } from '../../shared/confirm/confirm';
 import { CategoryForm } from './category-form';
 import { EditTarget, MedicineForm } from './medicine-form';
+import { restoreCategoryQuestion } from './refusals';
 
 const byText = (a: string, b: string) => a.localeCompare(b);
 
@@ -44,6 +45,8 @@ const fullName = ({ name, strength, form }: Medicine) =>
 /** A delete or restore being confirmed, and the Medicine or category it is of. */
 type Question = Confirmation<SavedMedicine | MedicineCategory> & {
   action: Confirmable;
+  /** The button of the add popup it was asked from, which has closed. */
+  opener?: string;
 } & ({ medicine: Medicine } | { category: MedicineCategory });
 
 @Component({
@@ -231,17 +234,34 @@ export class Medicines {
             text: `Delete ${name}? Its record is kept, and it can be restored.`,
             request: () => this.api.deleteMedicineCategory(id),
           }
-        : {
-            action,
-            category,
-            heading: 'Restore category',
-            text: `Restore ${name}? Its deleted medicines stay deleted.`,
-            request: () => this.api.restoreMedicineCategory(id),
-          },
+        : { action, category, ...restoreCategoryQuestion(this.api, category) },
     );
   }
 
+  /** Closes the add popup, and asks about restoring the Medicine with those details. */
+  protected restoreMedicineInstead(gone: { medicine: Medicine; category: MedicineCategory }): void {
+    this.medicineTarget.set(null);
+    this.ask('restore', gone.medicine, gone.category);
+    this.question.update((question) => question && { ...question, opener: '[data-add]' });
+  }
+
+  /** As above, for the category with that name. */
+  protected restoreCategoryInstead(category: MedicineCategory): void {
+    this.categoryTarget.set(null);
+    this.askCategory('restore', category);
+    this.question.update((question) => question && { ...question, opener: '[data-add-category]' });
+  }
+
+  /** A category restored from the medicine popup, which stays open. */
+  protected categoryRestored(category: MedicineCategory): void {
+    this.keep(category);
+    this.done.set(`${category.name} was restored.`);
+  }
+
   protected confirmed(saved: SavedMedicine | MedicineCategory): void {
+    // Restored, so the focus belongs with what came back, wherever it was asked from.
+    const question = this.question();
+    if (question) question.opener = undefined;
     let name: string;
     let deleted: boolean;
     if ('medicine' in saved) {
@@ -266,6 +286,8 @@ export class Medicines {
     const question = this.question();
     if (!question) return;
     this.question.set(null);
+    // Cancelled, so back to where the add popup was opened from.
+    if (question.opener) return this.focus(question.opener);
     // The button pressed, or else what has taken its place.
     this.focus(...this.afterQuestion(question));
   }

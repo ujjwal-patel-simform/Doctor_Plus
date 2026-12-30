@@ -11,13 +11,19 @@ import {
   viewChild,
 } from '@angular/core';
 import { ApiService, MedicineCategory } from '../../core/api.service';
-import { codeOf, messageFor, errorsByField } from '../../core/error.interceptor';
+import {
+  codeOf,
+  deletedCategoryOf,
+  messageFor,
+  errorsByField,
+} from '../../core/error.interceptor';
+import { CATEGORY_TAKEN } from './refusals';
 
 /** What is wrong with the name, and with the form as a whole. */
 type Errors = Partial<Record<'name' | 'whole', string>>;
 
 function errorsIn(error: HttpErrorResponse): Errors {
-  if (codeOf(error) === 'category_exists') return { name: messageFor(error) };
+  if (CATEGORY_TAKEN.has(codeOf(error))) return { name: messageFor(error) };
   return errorsByField(error, 'whole');
 }
 
@@ -33,6 +39,8 @@ export class CategoryForm {
 
   readonly added = output<MedicineCategory>();
   readonly renamed = output<MedicineCategory>();
+  /** Restore was chosen instead of adding the name of this deleted category. */
+  readonly restore = output<MedicineCategory>();
   /** What the list shows is out of date. */
   readonly stale = output<void>();
   readonly closed = output<void>();
@@ -43,6 +51,8 @@ export class CategoryForm {
 
   protected readonly saving = signal(false);
   protected readonly errors = signal<Errors>({});
+  /** The deleted category offered in place of what was typed. */
+  protected readonly offered = signal<MedicineCategory | null>(null);
 
   constructor() {
     afterNextRender(() => {
@@ -61,6 +71,7 @@ export class CategoryForm {
     if (this.saving()) return;
     this.saving.set(true);
     this.errors.set({});
+    this.offered.set(null);
     const name = new FormData(event.target as HTMLFormElement).get('name') as string;
     const target = this.category();
     const request = target
@@ -74,10 +85,16 @@ export class CategoryForm {
       error: (error: HttpErrorResponse) => {
         // The category may be gone, or one with this name not yet shown.
         const code = codeOf(error);
-        if (code === 'not_found' || code === 'category_exists') this.stale.emit();
+        if (code === 'not_found' || CATEGORY_TAKEN.has(code)) this.stale.emit();
+        this.offered.set(deletedCategoryOf(error));
         this.refuse(errorsIn(error));
       },
     });
+  }
+
+  /** The offer is for the name as refused, so changing it ends that. */
+  protected typed(): void {
+    this.offered.set(null);
   }
 
   /** Shows what is wrong, and moves to the name if it is that. */

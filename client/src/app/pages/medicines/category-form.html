@@ -13,7 +13,7 @@
     </button>
   </header>
   <!-- The server checks the name, so that its message is beside it. -->
-  <form novalidate aria-labelledby="category-form" (submit)="save($event)">
+  <form novalidate aria-labelledby="category-form" (input)="typed()" (submit)="save($event)">
     <div class="fields">
       <div>
         <label for="category-name">Name</label>
@@ -27,6 +27,16 @@
         />
         @if (errors().name; as message) {
         <p id="category-name-error" class="error" role="alert">{{ message }}</p>
+        } @if (offered(); as gone) {
+        <button
+          data-restore-instead
+          type="button"
+          class="btn"
+          aria-describedby="category-name-error"
+          (click)="restore.emit(gone)"
+        >
+          Restore
+        </button>
         }
       </div>
       @if (errors().whole; as message) {
