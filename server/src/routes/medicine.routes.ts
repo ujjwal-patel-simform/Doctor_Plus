@@ -38,8 +38,11 @@ export interface NewMedicineInput {
   body: z.infer<typeof newMedicine>;
 }
 
-export interface EditMedicineInput {
+export interface MedicineInput {
   params: z.infer<typeof medicineParams>;
+}
+
+export interface EditMedicineInput extends MedicineInput {
   body: z.infer<typeof medicineDetails>;
 }
 
@@ -69,6 +72,18 @@ export function medicineRoutes(controller: MedicineController): Router {
     requireRight('edit', 'medicine-master'),
     validate({ params: medicineParams, body: medicineDetails }),
     controller.edit,
+  );
+  router.delete(
+    '/:medicineId',
+    requireRight('delete', 'medicine-master'),
+    validate({ params: medicineParams }),
+    controller.remove,
+  );
+  router.post(
+    '/:medicineId/restore',
+    requireRight('delete', 'medicine-master'),
+    validate({ params: medicineParams }),
+    controller.restore,
   );
   return router;
 }

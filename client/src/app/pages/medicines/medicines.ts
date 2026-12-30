@@ -16,6 +16,7 @@ import {
   SavedMedicine,
 } from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
+import { Confirm, Confirmable, Confirmation } from '../../shared/confirm/confirm';
 import { CategoryForm } from './category-form';
 import { EditTarget, MedicineForm } from './medicine-form';
 
@@ -36,9 +37,19 @@ const byNameThenStrength = (a: Medicine, b: Medicine) =>
 /** Each value used once, blanks left out. */
 const used = (values: string[]) => [...new Set(values.filter(Boolean))].sort(byText);
 
+/** A Medicine told apart from every other: its name, Strength and Form. */
+const fullName = ({ name, strength, form }: Medicine) =>
+  [name, strength, form].filter(Boolean).join(' ');
+
+/** The Medicine about to be deleted or restored. */
+interface Question extends Confirmation<SavedMedicine> {
+  action: Confirmable;
+  medicine: Medicine;
+}
+
 @Component({
   selector: 'app-medicines',
-  imports: [CategoryForm, MedicineForm],
+  imports: [CategoryForm, Confirm, MedicineForm],
   templateUrl: './medicines.html',
   styleUrl: './medicines.scss',
 })
@@ -63,6 +74,20 @@ export class Medicines {
           .sort(byNameThenStrength),
       }));
   });
+  /** The deleted Medicines, each with the name of its category. */
+  protected readonly deleted = computed(() => {
+    const { categories, medicines } = this.list() ?? { categories: [], medicines: [] };
+    return medicines
+      .filter((medicine) => medicine.deleted)
+      .sort(byNameThenStrength)
+      .map((medicine) => ({
+        medicine,
+        name: fullName(medicine),
+        category: categories.find((category) => category.id === medicine.categoryId)?.name ?? '',
+      }));
+  });
+  /** Whether the Deleted items are shown. */
+  protected readonly showDeleted = signal(false);
   protected readonly search = signal('');
   private readonly sought = computed(() => this.search().trim().toLowerCase());
   /**
@@ -98,6 +123,10 @@ export class Medicines {
   private readonly shut = signal<ReadonlySet<string>>(new Set());
   protected readonly mayAdd = computed(() => this.may('add'));
   protected readonly mayEdit = computed(() => this.may('edit'));
+  protected readonly mayDelete = computed(() => this.may('delete'));
+  /** What is being confirmed. Null while that popup is closed. */
+  protected readonly question = signal<Question | null>(null);
+  protected readonly fullName = fullName;
   /**
    * What the medicine popup is for: a new Medicine, or the one being edited.
    * Null while it is closed.
@@ -145,16 +174,70 @@ export class Medicines {
     this.medicineTarget.set(target);
   }
 
-  protected medicineSaved(
-    { medicine, category }: SavedMedicine,
-    what: 'added' | 'saved',
-  ): void {
+  protected medicineSaved(saved: SavedMedicine, what: 'added' | 'saved'): void {
+    this.keepMedicine(saved);
+    this.done.set(`${saved.medicine.name} was ${what}.`);
+  }
+
+  protected ask(action: Confirmable, medicine: Medicine, category: string): void {
+    this.done.set(null);
+    const { id } = medicine;
+    const name = fullName(medicine);
+    this.question.set(
+      action === 'delete'
+        ? {
+            action,
+            medicine,
+            heading: 'Delete medicine',
+            text: `Delete ${name}? Its record is kept, and it can be restored.`,
+            request: () => this.api.deleteMedicine(id),
+          }
+        : {
+            action,
+            medicine,
+            heading: 'Restore medicine',
+            text: `Restore ${name}? It returns to ${category} with the details and status it had.`,
+            request: () => this.api.restoreMedicine(id),
+          },
+    );
+  }
+
+  protected confirmed(saved: SavedMedicine): void {
+    this.keepMedicine(saved);
+    const { medicine } = saved;
+    // So that a restored Medicine can be seen, and take the focus.
+    if (!medicine.deleted) this.openCategory(medicine.categoryId);
+    this.done.set(`${fullName(medicine)} was ${medicine.deleted ? 'deleted' : 'restored'}.`);
+  }
+
+  private openCategory(id: string): void {
+    this.opened.update((opened) => new Set(opened).add(id));
+    this.shut.update((shut) => new Set([...shut].filter((other) => other !== id)));
+  }
+
+  protected closeQuestion(): void {
+    const question = this.question();
+    if (!question) return;
+    this.question.set(null);
+    const { id, categoryId } = question.medicine;
+    const restoreButton = `[data-restore="${id}"]`;
+    const deleteButton = `.panel:not([hidden]) [data-delete="${id}"]`;
+    // The button pressed, or else what has taken its place.
+    this.focus(
+      ...(question.action === 'delete' ? [deleteButton] : [restoreButton, deleteButton]),
+      `[data-toggle="${categoryId}"]`,
+      '#medicine-search',
+      '[data-show-deleted]',
+    );
+  }
+
+  /** Puts the Medicine and its category in the list, in place of what was there for them. */
+  private keepMedicine({ medicine, category }: SavedMedicine): void {
     this.keep(category);
     this.list.update((list) => ({
       categories: list?.categories ?? [],
       medicines: [...(list?.medicines ?? []).filter((m) => m.id !== medicine.id), medicine],
     }));
-    this.done.set(`${medicine.name} was ${what}.`);
   }
 
   /** Adds a category, or renames the one given. */

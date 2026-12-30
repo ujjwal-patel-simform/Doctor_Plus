@@ -18,9 +18,8 @@
 />
 }
 @if (question(); as open) {
-<app-disease-confirm
-  [action]="open.action"
-  [disease]="open.disease"
+<app-confirm
+  [confirmation]="open"
   (confirmed)="confirmed($event)"
   (stale)="load()"
   (closed)="closeQuestion()"

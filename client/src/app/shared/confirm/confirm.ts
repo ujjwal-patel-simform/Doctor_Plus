@@ -3,34 +3,40 @@ import {
   Component,
   ElementRef,
   afterNextRender,
-  inject,
   input,
   output,
   signal,
   viewChild,
 } from '@angular/core';
-import { ApiService, Disease } from '../../core/api.service';
+import { Observable } from 'rxjs';
 import { codeOf, messageFor } from '../../core/error.interceptor';
 
 export type Confirmable = 'delete' | 'restore';
 
-/** The popup that asks before a Disease is deleted or restored, and then does it. */
-@Component({
-  selector: 'app-disease-confirm',
-  templateUrl: './disease-confirm.html',
-  styleUrl: './disease-confirm.scss',
-})
-export class DiseaseConfirm {
-  readonly disease = input.required<Disease>();
-  readonly action = input.required<Confirmable>();
+/** What a popup asks, and what confirming it does. */
+export interface Confirmation<Changed> {
+  /** Heads the popup, and is what its button says. */
+  heading: string;
+  /** Names the item, and says what will happen. */
+  text: string;
+  request: () => Observable<Changed>;
+}
 
-  /** The Disease as it now is. */
-  readonly confirmed = output<Disease>();
-  /** The Disease has changed since the list was read. */
+/** The popup that asks before an item is deleted or restored, and then does it. */
+@Component({
+  selector: 'app-confirm',
+  templateUrl: './confirm.html',
+  styleUrl: './confirm.scss',
+})
+export class Confirm<Changed> {
+  readonly confirmation = input.required<Confirmation<Changed>>();
+
+  /** What the request answered. */
+  readonly confirmed = output<Changed>();
+  /** The item has changed since the list was read. */
   readonly stale = output<void>();
   readonly closed = output<void>();
 
-  private readonly api = inject(ApiService);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private readonly cancel = viewChild.required<ElementRef<HTMLButtonElement>>('cancel');
 
@@ -55,19 +61,18 @@ export class DiseaseConfirm {
     if (this.saving()) return;
     this.saving.set(true);
     this.error.set(null);
-    const { id } = this.disease();
-    const request =
-      this.action() === 'delete' ? this.api.deleteDisease(id) : this.api.restoreDisease(id);
-    request.subscribe({
-      next: (disease) => {
-        this.confirmed.emit(disease);
-        this.closed.emit();
-      },
-      error: (error: HttpErrorResponse) => {
-        if (['not_found', 'not_deleted'].includes(codeOf(error) as string)) this.stale.emit();
-        this.saving.set(false);
-        this.error.set(messageFor(error));
-      },
-    });
+    this.confirmation()
+      .request()
+      .subscribe({
+        next: (changed) => {
+          this.confirmed.emit(changed);
+          this.closed.emit();
+        },
+        error: (error: HttpErrorResponse) => {
+          if (['not_found', 'not_deleted'].includes(codeOf(error) as string)) this.stale.emit();
+          this.saving.set(false);
+          this.error.set(messageFor(error));
+        },
+      });
   }
 }

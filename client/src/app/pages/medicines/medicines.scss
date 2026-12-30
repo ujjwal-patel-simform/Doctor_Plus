@@ -5,11 +5,18 @@
 @include form.fields;
 @include list.page;
 @include list.table;
+@include list.deleted;
 
-.page-actions {
+.page-actions,
+.row-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+// Above the tree here, next to the button that shows it.
+.deleted {
+  margin: 0 0 24px;
 }
 
 .search {

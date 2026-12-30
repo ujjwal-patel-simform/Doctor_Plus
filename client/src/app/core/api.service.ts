@@ -287,6 +287,17 @@ export class ApiService {
     return this.http.put<SavedMedicine>(url, medicine, shownByCaller());
   }
 
+  /** Keeps the Medicine's record, so that it can be restored. */
+  deleteMedicine(id: string): Observable<SavedMedicine> {
+    const url = `/api/medicines/${encodeURIComponent(id)}`;
+    return this.http.delete<SavedMedicine>(url, shownByCaller());
+  }
+
+  restoreMedicine(id: string): Observable<SavedMedicine> {
+    const url = `/api/medicines/${encodeURIComponent(id)}/restore`;
+    return this.http.post<SavedMedicine>(url, {}, shownByCaller());
+  }
+
   /** The new category has no Medicines. */
   addMedicineCategory(name: string): Observable<MedicineCategory> {
     const url = '/api/medicines/categories';

@@ -1,6 +1,7 @@
 import type { RequestHandler, Response } from 'express';
 import type {
   EditMedicineInput,
+  MedicineInput,
   NewCategoryInput,
   NewMedicineInput,
   RenameCategoryInput,
@@ -12,6 +13,7 @@ const REFUSALS = {
   category_exists: 'Category already exists.',
   category_not_found: 'That category was not found.',
   medicine_not_found: 'That medicine was not found.',
+  medicine_not_deleted: 'That medicine has already been restored.',
 };
 
 /** Answers with what was saved, or with why nothing was. */
@@ -21,7 +23,8 @@ function send(res: Response, saved: object | keyof typeof REFUSALS, status = 200
     return;
   }
   const missing = saved === 'category_not_found' || saved === 'medicine_not_found';
-  const code = missing ? 'not_found' : saved;
+  // The client knows these by the same codes for every kind of item.
+  const code = missing ? 'not_found' : saved === 'medicine_not_deleted' ? 'not_deleted' : saved;
   res.status(missing ? 404 : 409).json({ error: { code, message: REFUSALS[saved] } });
 }
 
@@ -42,6 +45,18 @@ export const medicineController = (service: MedicineService) => {
     send(res, await service.edit(params.medicineId, body, id));
   };
 
+  const remove: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as MedicineInput;
+    const { id } = res.locals['user'] as { id: string };
+    send(res, await service.remove(params.medicineId, id));
+  };
+
+  const restore: RequestHandler = async (_req, res) => {
+    const { params } = res.locals['input'] as MedicineInput;
+    const { id } = res.locals['user'] as { id: string };
+    send(res, await service.restore(params.medicineId, id));
+  };
+
   const addCategory: RequestHandler = async (_req, res) => {
     const { body } = res.locals['input'] as NewCategoryInput;
     const { id } = res.locals['user'] as { id: string };
@@ -54,7 +69,7 @@ export const medicineController = (service: MedicineService) => {
     send(res, await service.renameCategory(params.categoryId, body.name, id));
   };
 
-  return { list, add, edit, addCategory, renameCategory };
+  return { list, add, edit, remove, restore, addCategory, renameCategory };
 };
 
 export type MedicineController = ReturnType<typeof medicineController>;

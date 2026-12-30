@@ -1,11 +1,22 @@
 <header>
   <h1>Medicine master</h1>
   <!-- Not before the list is read: a Medicine added then would look like the whole list. -->
-  @if (mayAdd() && list()) {
+  @if (list()) {
   <div class="page-actions">
+    @if (mayAdd()) {
     <button data-add type="button" class="btn" (click)="openMedicineForm('new')">Add medicine</button>
     <button data-add-category type="button" class="btn" (click)="openCategoryForm('new')">
       Add category
+    </button>
+    }
+    <button
+      data-show-deleted
+      type="button"
+      class="btn"
+      [attr.aria-expanded]="showDeleted()"
+      (click)="showDeleted.set(!showDeleted())"
+    >
+      Show deleted
     </button>
   </div>
   }
@@ -31,7 +42,43 @@
   (closed)="closeCategory()"
 />
 }
+@if (question(); as open) {
+<app-confirm
+  [confirmation]="open"
+  (confirmed)="confirmed($event)"
+  (stale)="load()"
+  (closed)="closeQuestion()"
+/>
+}
 @if (list()) {
+@if (showDeleted()) {
+<section class="deleted" aria-labelledby="deleted-medicines">
+  <h2 id="deleted-medicines">Deleted Medicines</h2>
+  @if (deleted().length) {
+  <ul>
+    @for (gone of deleted(); track gone.medicine.id) {
+    <li>
+      <span>{{ gone.name }}</span>
+      <span class="muted">{{ gone.category }}</span>
+      @if (mayDelete()) {
+      <button
+        type="button"
+        class="btn"
+        [attr.data-restore]="gone.medicine.id"
+        [attr.aria-label]="'Restore ' + gone.name"
+        (click)="ask('restore', gone.medicine, gone.category)"
+      >
+        Restore
+      </button>
+      }
+    </li>
+    }
+  </ul>
+  } @else {
+  <p class="muted">No deleted medicines.</p>
+  }
+</section>
+}
 @if (!tree().length) {
 <p class="muted">No medicines yet.</p>
 } @else {
@@ -92,7 +139,7 @@
           <th scope="col">Form</th>
           <th scope="col">Drug class</th>
           <th scope="col">Status</th>
-          @if (mayEdit()) {
+          @if (mayEdit() || mayDelete()) {
           <th scope="col">Actions</th>
           }
         </tr>
@@ -105,19 +152,31 @@
           <td data-label="Form">{{ medicine.form }}</td>
           <td data-label="Drug class">{{ medicine.drugClass }}</td>
           <td data-label="Status">{{ medicine.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
-          @if (mayEdit()) {
+          @if (mayEdit() || mayDelete()) {
           <td>
-            <button
-              type="button"
-              class="btn"
-              [attr.data-edit]="medicine.id"
-              [attr.aria-label]="
-                'Edit ' + medicine.name + (medicine.strength ? ' ' + medicine.strength : '')
-              "
-              (click)="openMedicineForm({ medicine, category: category.name })"
-            >
-              Edit
-            </button>
+            <div class="row-actions">
+              @if (mayEdit()) {
+              <button
+                type="button"
+                class="btn"
+                [attr.data-edit]="medicine.id"
+                [attr.aria-label]="'Edit ' + fullName(medicine)"
+                (click)="openMedicineForm({ medicine, category: category.name })"
+              >
+                Edit
+              </button>
+              } @if (mayDelete()) {
+              <button
+                type="button"
+                class="btn"
+                [attr.data-delete]="medicine.id"
+                [attr.aria-label]="'Delete ' + fullName(medicine)"
+                (click)="ask('delete', medicine, category.name)"
+              >
+                Delete
+              </button>
+              }
+            </div>
           </td>
           }
         </tr>

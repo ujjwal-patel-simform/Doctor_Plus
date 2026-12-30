@@ -537,3 +537,104 @@ describe('Editing a Medicine', () => {
     expect(response.status).toBe(status);
   });
 });
+
+describe('Deleting and restoring a Medicine', () => {
+  /** A Doctor with an Inactive Crocin, and the urls for it. */
+  async function withCrocin(dir?: string) {
+    const app = await appOn(dir ?? (await tempDir()));
+    const agent = await signedIn(app);
+    const added = await agent.post(URL).send({ ...CROCIN, status: 'inactive' });
+    const { medicine, category } = added.body;
+    const url = `${URL}/${medicine.id}`;
+    return { app, agent, medicine, category, url, restore: `${url}/restore` };
+  }
+
+  it('keeps the record, and restores it as it was', async () => {
+    const dir = await tempDir();
+    const { agent, medicine, category, url, restore } = await withCrocin(dir);
+
+    const deleted = await agent.delete(url);
+
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toEqual({ category, medicine: { ...medicine, deleted: true } });
+    expect((await agent.get(URL)).body.medicines).toEqual([{ ...medicine, deleted: true }]);
+
+    const restored = await agent.post(restore);
+
+    expect(restored.status).toBe(200);
+    expect(restored.body).toEqual({ category, medicine });
+    expect((await agent.get(URL)).body.medicines).toEqual([medicine]);
+  });
+
+  it('records who did it, and when', async () => {
+    const dir = await tempDir();
+    const { agent, url } = await withCrocin(dir);
+    const userId = (await agent.get('/api/session')).body.id;
+
+    await agent.delete(url);
+
+    const stored = JSON.parse(await readFile(join(dir, 'medicines.json'), 'utf8'));
+    expect(stored).toEqual([
+      expect.objectContaining({
+        deleted: true,
+        lastUpdatedById: userId,
+        lastUpdatedAt: expect.any(String),
+      }),
+    ]);
+  });
+
+  it('leaves a Deleted Medicine uneditable, and its details taken', async () => {
+    const { agent, url } = await withCrocin();
+    await agent.delete(url);
+
+    const edited = await agent.put(url).send(CROCIN);
+    const added = await agent.post(URL).send(CROCIN);
+    const other = await agent.post(URL).send({ ...CROCIN, name: 'Dolo' });
+    const taken = await agent.put(`${URL}/${other.body.medicine.id}`).send(CROCIN);
+
+    expect(taken.body.error.code).toBe('medicine_exists');
+    expect(edited.status).toBe(404);
+    expect(added.status).toBe(409);
+    expect(added.body.error.code).toBe('medicine_exists');
+  });
+
+  it('cannot delete twice, or restore what is not deleted', async () => {
+    const { agent, url, restore } = await withCrocin();
+
+    const early = await agent.post(restore);
+    await agent.delete(url);
+    const again = await agent.delete(url);
+
+    expect(early.status).toBe(409);
+    expect(early.body).toEqual({
+      error: { code: 'not_deleted', message: 'That medicine has already been restored.' },
+    });
+    expect(again.status).toBe(404);
+    expect(again.body.error.code).toBe('not_found');
+  });
+
+  it('cannot delete or restore what there is none of', async () => {
+    const agent = await doctor();
+
+    expect((await agent.delete(`${URL}/none`)).status).toBe(404);
+    expect((await agent.post(`${URL}/none/restore`)).status).toBe(404);
+  });
+
+  it('needs a session', async () => {
+    const app = await appOn(await tempDir());
+
+    expect((await request(app).delete(`${URL}/any`)).status).toBe(401);
+    expect((await request(app).post(`${URL}/any/restore`)).status).toBe(401);
+  });
+
+  it.each([
+    [['view', 'add', 'edit'], 403],
+    [['view', 'delete'], 200],
+  ])('follows the Delete right: %s answers %s', async (actions, status) => {
+    const { app, url, restore } = await withCrocin();
+    const manager = await managerWith(app, actions);
+
+    expect((await manager.delete(url)).status).toBe(status);
+    expect((await manager.post(restore)).status).toBe(status);
+  });
+});

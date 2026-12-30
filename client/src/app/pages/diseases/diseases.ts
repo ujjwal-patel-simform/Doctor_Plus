@@ -9,11 +9,11 @@ import {
 } from '@angular/core';
 import { Action, ApiService, Disease } from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
-import { Confirmable, DiseaseConfirm } from './disease-confirm';
+import { Confirm, Confirmable, Confirmation } from '../../shared/confirm/confirm';
 import { DiseaseForm } from './disease-form';
 
 /** The Disease about to be deleted or restored. */
-interface Question {
+interface Question extends Confirmation<Disease> {
   action: Confirmable;
   disease: Disease;
   /** Asked from the add popup, which has closed. */
@@ -22,7 +22,7 @@ interface Question {
 
 @Component({
   selector: 'app-diseases',
-  imports: [DiseaseConfirm, DiseaseForm],
+  imports: [Confirm, DiseaseForm],
   templateUrl: './diseases.html',
   styleUrl: './diseases.scss',
 })
@@ -91,13 +91,33 @@ export class Diseases {
 
   protected ask(action: Confirmable, disease: Disease): void {
     this.done.set(null);
-    this.question.set({ action, disease });
+    this.question.set(this.questionAbout(action, disease));
   }
 
   /** Closes the add popup, and asks about restoring the Disease with that name. */
   protected restoreInstead(disease: Disease): void {
     this.target.set(null);
-    this.question.set({ action: 'restore', disease, fromAdd: true });
+    this.question.set({ ...this.questionAbout('restore', disease), fromAdd: true });
+  }
+
+  private questionAbout(action: Confirmable, disease: Disease): Question {
+    const { id, name } = disease;
+    if (action === 'delete') {
+      return {
+        action,
+        disease,
+        heading: 'Delete disease',
+        text: `Delete ${name}? Its record is kept, and it can be restored.`,
+        request: () => this.api.deleteDisease(id),
+      };
+    }
+    return {
+      action,
+      disease,
+      heading: 'Restore disease',
+      text: `Restore ${name}? It returns to the list with the category and status it had.`,
+      request: () => this.api.restoreDisease(id),
+    };
   }
 
   protected confirmed(changed: Disease): void {

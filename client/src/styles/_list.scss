@@ -1,4 +1,5 @@
-// A list page: its heading row, what was just done, and tables that become blocks on a phone.
+// A list page: its heading row, what was just done, its Deleted items, and tables that become
+// blocks on a phone.
 
 @use 'tokens' as t;
 
@@ -16,6 +17,45 @@
     margin-bottom: 8px;
     color: var(--ok);
     font-weight: 600;
+  }
+}
+
+// The Deleted items, each with its Restore button.
+@mixin deleted {
+  .deleted {
+    margin-top: 32px;
+
+    h2 {
+      margin-bottom: 6px;
+      font-size: 16px;
+    }
+
+    // As many columns as there is room for.
+    ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr));
+      column-gap: 24px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    span {
+      overflow-wrap: anywhere;
+    }
+
+    .btn {
+      margin-inline-start: auto;
+    }
   }
 }
 

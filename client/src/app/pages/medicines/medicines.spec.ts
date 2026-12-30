@@ -77,7 +77,7 @@ describe('Medicine master page', () => {
     const text = (selector: string) => element.querySelector(selector)?.textContent?.trim();
     const links = () => all('app-sidebar a').map((link) => link.textContent!.trim());
     /** The button that opens and closes each category, with its count. */
-    const toggles = () => all<HTMLButtonElement>('button[aria-expanded]');
+    const toggles = () => all<HTMLButtonElement>('button[data-toggle]');
     const categories = () =>
       toggles().map((toggle) => toggle.textContent!.trim().replace(/\s+/g, ' '));
     const toggle = (name: string) => toggles().find((b) => b.textContent!.includes(name))!;
@@ -500,7 +500,7 @@ describe('Medicine master page', () => {
   });
 
   /** Opens the category, and the popup editing the Medicine in it. */
-  const openEdit = async (app: Page, name: string, of = 'Crocin 500 mg') => {
+  const openEdit = async (app: Page, name: string, of = 'Crocin 500 mg Tablet') => {
     await openCategory(app, name);
     app.labelled(`Edit ${of}`)!.click();
     await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
@@ -514,14 +514,14 @@ describe('Medicine master page', () => {
 
     await openCategory(app, 'Pain Killer');
 
-    expect(app.labelled('Edit Crocin 500 mg')).toBeUndefined();
+    expect(app.labelled('Edit Crocin 500 mg Tablet')).toBeUndefined();
     expect(app.all('th').map((th) => th.textContent!.trim())).not.toContain('Actions');
   });
 
   it('opens the popup with the present details', async () => {
     const app = await open('/medicine-master', EDITOR);
 
-    await openEdit(app, 'Pain Killer', 'Crocin 50 mg');
+    await openEdit(app, 'Pain Killer', 'Crocin 50 mg Syrup');
 
     expect(app.text('dialog h2')).toBe('Edit medicine');
     expect(
@@ -582,7 +582,7 @@ describe('Medicine master page', () => {
       expect(app.rows().map((row) => row[0])).toEqual(['Anacin', 'brufen', 'Crocin']),
     );
     await app.shows(() =>
-      expect(document.activeElement).toBe(app.labelled('Edit Anacin 500 mg')),
+      expect(document.activeElement).toBe(app.labelled('Edit Anacin 500 mg Tablet')),
     );
   });
 
@@ -594,7 +594,7 @@ describe('Medicine master page', () => {
 
     await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
     await app.shows(() =>
-      expect(document.activeElement).toBe(app.labelled('Edit Crocin 500 mg')),
+      expect(document.activeElement).toBe(app.labelled('Edit Crocin 500 mg Tablet')),
     );
   });
 
@@ -727,8 +727,8 @@ describe('Medicine master page', () => {
   it('focuses the search box when the edited Medicine no longer matches', async () => {
     const app = await open('/medicine-master', ['view', 'edit']);
     await search(app, 'brufen');
-    await app.shows(() => expect(app.labelled('Edit brufen 400 mg')).toBeDefined());
-    app.labelled('Edit brufen 400 mg')!.click();
+    await app.shows(() => expect(app.labelled('Edit brufen 400 mg Tablet')).toBeDefined());
+    app.labelled('Edit brufen 400 mg Tablet')!.click();
     await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
     app.type('Name', 'Ibugesic');
 
@@ -751,5 +751,156 @@ describe('Medicine master page', () => {
     (await app.sent()).flush({ ...category('antibiotics'), name: 'Infections' });
 
     await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
+
+  const DELETER: Action[] = ['view', 'delete'];
+  const GONE = {
+    ...medicine('Dolo', 'Pain Killer', '650 mg', 'Tablet', 'Analgesic', 'inactive'),
+    deleted: true,
+  };
+  const WITH_GONE = { ...LIST, medicines: [...LIST.medicines, GONE] };
+  const deleting = () => open('/medicine-master', DELETER, WITH_GONE);
+  const BRUFEN = LIST.medicines[2]!;
+
+  const deletedRows = (app: Page) =>
+    app
+      .all('.deleted li')
+      .map((item) => [...item.querySelectorAll('span')].map((part) => part.textContent!.trim()));
+
+  const showDeleted = async (app: Page) => {
+    await app.shows(() => expect(app.button('Show deleted')).toBeDefined());
+    app.button('Show deleted')!.click();
+    await app.shows(() => expect(app.element.querySelector('.deleted')).not.toBeNull());
+  };
+
+  /** Presses Delete on brufen, or Restore on Dolo, and waits for the popup. */
+  const ask = async (app: Page, action: 'Delete' | 'Restore') => {
+    if (action === 'Delete') await openCategory(app, 'Pain Killer');
+    else await showDeleted(app);
+    const label = action === 'Delete' ? 'Delete brufen 400 mg Tablet' : 'Restore Dolo 650 mg Tablet';
+    const opener = () => app.labelled(label)!;
+    await app.shows(() => expect(opener()).toBeDefined());
+    opener().click();
+    await app.shows(() => expect(app.element.querySelector('dialog')).not.toBeNull());
+    return opener;
+  };
+
+  const confirm = (app: Page, name: 'Delete medicine' | 'Restore medicine') =>
+    app.button(name)!.click();
+
+  it('shows deleted Medicines, with their category, only when asked to', async () => {
+    const app = await deleting();
+    await app.shows(() => expect(app.button('Show deleted')).toBeDefined());
+    expect(app.element.querySelector('.deleted')).toBeNull();
+
+    await showDeleted(app);
+
+    expect(app.text('.deleted h2')).toBe('Deleted Medicines');
+    expect(deletedRows(app)).toEqual([['Dolo 650 mg Tablet', 'Pain Killer']]);
+    expect(app.button('Show deleted')!.getAttribute('aria-expanded')).toBe('true');
+    app.button('Show deleted')!.click();
+    await app.shows(() => expect(app.element.querySelector('.deleted')).toBeNull());
+  });
+
+  it('says when nothing is deleted', async () => {
+    const app = await open('/medicine-master', ['view']);
+
+    await showDeleted(app);
+
+    expect(app.text('.deleted p')).toBe('No deleted medicines.');
+  });
+
+  it('offers Delete and Restore only with the Delete right', async () => {
+    const app = await open('/medicine-master', ['view', 'add', 'edit'], WITH_GONE);
+    await openCategory(app, 'Pain Killer');
+
+    await showDeleted(app);
+
+    expect(deletedRows(app)).toHaveLength(1);
+    expect(app.button('Delete')).toBeUndefined();
+    expect(app.button('Restore')).toBeUndefined();
+  });
+
+  it.each([
+    ['Delete', 'Delete medicine', 'Delete brufen 400 mg Tablet? Its record is kept'],
+    ['Restore', 'Restore medicine', 'Restore Dolo 650 mg Tablet? It returns to Pain Killer'],
+  ] as const)('asks before %s, and cancelling changes nothing', async (action, heading, text) => {
+    const app = await deleting();
+
+    const opener = await ask(app, action);
+
+    expect(app.text('dialog h2')).toBe(heading);
+    expect(app.text('dialog p')).toContain(text);
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Cancel')));
+    app.button('Cancel')!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() => expect(document.activeElement).toBe(opener()));
+    expect(app.categories()).toContain('Pain Killer 3 medicines');
+  });
+
+  it('deletes a Medicine once confirmed, says so, and focuses its category', async () => {
+    const app = await deleting();
+    await ask(app, 'Delete');
+
+    confirm(app, 'Delete medicine');
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('DELETE');
+    expect(request.request.url).toBe('/api/medicines/brufen%20400%20mg');
+    request.flush({ category: category('Pain Killer'), medicine: { ...BRUFEN, deleted: true } });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.categories()).toContain('Pain Killer 2 medicines');
+      expect(names(app)).toEqual(['Crocin', 'Crocin']);
+      expect(app.text('[role="status"].done')).toBe('brufen 400 mg Tablet was deleted.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.toggle('Pain Killer')));
+    await showDeleted(app);
+    expect(deletedRows(app).map((row) => row[0])).toEqual([
+      'brufen 400 mg Tablet',
+      'Dolo 650 mg Tablet',
+    ]);
+  });
+
+  it('restores a Medicine as it was, and focuses its row in the opened category', async () => {
+    const app = await deleting();
+    await ask(app, 'Restore');
+
+    confirm(app, 'Restore medicine');
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.url).toBe('/api/medicines/Dolo%20650%20mg/restore');
+    request.flush({ category: category('Pain Killer'), medicine: { ...GONE, deleted: false } });
+    await app.shows(() => {
+      expect(app.rows()).toContainEqual([
+        'Dolo',
+        '650 mg',
+        'Tablet',
+        'Analgesic',
+        'Inactive',
+        'Delete',
+      ]);
+      expect(deletedRows(app)).toEqual([]);
+      expect(app.text('[role="status"].done')).toBe('Dolo 650 mg Tablet was restored.');
+    });
+    await app.shows(() =>
+      expect(document.activeElement).toBe(app.labelled('Delete Dolo 650 mg Tablet')),
+    );
+  });
+
+  it.each([
+    ['Delete', 'not_found', 'That medicine was not found.', 404],
+    ['Restore', 'not_deleted', 'That medicine has already been restored.', 409],
+  ] as const)('reads the list again when %s is out of date', async (action, code, message, status) => {
+    const app = await deleting();
+    await ask(app, action);
+
+    confirm(app, `${action} medicine`);
+    (await app.sent()).flush({ error: { code, message } }, { status, statusText: 'Refused' });
+
+    await vi.waitFor(() => expect(app.reads({ ...LIST, medicines: [] })).toBe(1));
+    await app.shows(() => expect(app.categories()).toContain('Pain Killer 0 medicines'));
+    expect(app.text('dialog [role="alert"]')).toBe(message);
   });
 });
