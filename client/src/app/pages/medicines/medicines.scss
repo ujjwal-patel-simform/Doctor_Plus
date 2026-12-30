@@ -1,6 +1,8 @@
+@use '../../../styles/form';
 @use '../../../styles/list';
 @use '../../../styles/tokens' as t;
 
+@include form.fields;
 @include list.page;
 @include list.table;
 
@@ -8,6 +10,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.search {
+  max-width: 30rem;
+  margin: 14px 0;
 }
 
 .category {

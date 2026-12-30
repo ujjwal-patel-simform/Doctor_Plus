@@ -633,4 +633,123 @@ describe('Medicine master page', () => {
 
     await app.shows(() => expect(document.activeElement).toBe(app.toggle('Pain Killer')));
   });
+
+  /** Waits for the search box, and types in it. */
+  const search = async (app: Page, value: string) => {
+    await app.shows(() => expect(app.field('Search')).toBeDefined());
+    app.type('Search', value);
+  };
+  const names = (app: Page) => app.rows().map((row) => row[0]);
+  const NO_MATCH = 'No medicine matches your search.';
+
+  it.each([
+    ['a name', ' BRUF ', ['brufen 400 mg']],
+    ['a Strength', '50 MG', ['Crocin 50 mg']],
+    ['a Form', 'syr', ['Crocin 50 mg']],
+    ['a Drug class', 'nsaid', ['brufen 400 mg']],
+  ])('searches by %s, ignoring capitals, with View only', async (_, value, found) => {
+    const app = await open('/medicine-master', ['view']);
+
+    await search(app, value);
+
+    // The category is open, and still counts all its Medicines.
+    await app.shows(() =>
+      expect(app.rows().map((row) => `${row[0]} ${row[1]}`)).toEqual(found),
+    );
+    expect(app.categories()).toEqual(['Pain Killer 3 medicines']);
+  });
+
+  it('shows all the Medicines of a matching category', async () => {
+    const app = await open('/medicine-master', ['view']);
+
+    await search(app, 'PAIN');
+
+    await app.shows(() => expect(names(app)).toEqual(['brufen', 'Crocin', 'Crocin']));
+    expect(app.categories()).toEqual(['Pain Killer 3 medicines']);
+  });
+
+  it('shows the whole tree again, as it was, when the search is cleared', async () => {
+    const app = await open();
+    await openCategory(app, 'antibiotics');
+    await search(app, 'crocin');
+    await app.shows(() => expect(names(app)).toEqual(['Crocin', 'Crocin']));
+
+    await search(app, '');
+
+    await app.shows(() => expect(app.categories()).toHaveLength(2));
+    expect(names(app)).toEqual(['Azee']);
+    expect(app.toggle('Pain Killer').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('can close a category while searching, until the search changes', async () => {
+    const app = await open();
+    await search(app, 'crocin');
+    await app.shows(() => expect(names(app)).toHaveLength(2));
+
+    app.toggle('Pain Killer').click();
+
+    await app.shows(() => expect(names(app)).toEqual([]));
+    expect(app.toggle('Pain Killer').getAttribute('aria-expanded')).toBe('false');
+    await search(app, 'croc');
+    await app.shows(() => expect(names(app)).toHaveLength(2));
+  });
+
+  it('says, and announces, that a search matches nothing', async () => {
+    const app = await open();
+    await app.shows(() => expect(app.field('Search')).toBeDefined());
+    // There before it has anything to say, so that the change is announced.
+    const status = app.element.querySelector('[role="status"].no-match')!;
+    expect(status.textContent!.trim()).toBe('');
+
+    await search(app, 'zzz');
+
+    await app.shows(() => expect(status.textContent!.trim()).toBe(NO_MATCH));
+    expect(app.categories()).toEqual([]);
+    expect(app.element.textContent).not.toContain('No medicines yet.');
+  });
+
+  it('never finds what is deleted', async () => {
+    const app = await open('/medicine-master', ['view', 'delete'], {
+      categories: [...LIST.categories, { ...category('Zinc'), deleted: true }],
+      medicines: [
+        ...LIST.medicines,
+        { ...medicine('Zincovit', 'antibiotics'), deleted: true },
+        { ...medicine('Zinc', 'Zinc'), deleted: true },
+      ],
+    });
+
+    await search(app, 'zinc');
+
+    await app.shows(() => expect(app.element.textContent).toContain(NO_MATCH));
+    expect(app.categories()).toEqual([]);
+  });
+
+  it('focuses the search box when the edited Medicine no longer matches', async () => {
+    const app = await open('/medicine-master', ['view', 'edit']);
+    await search(app, 'brufen');
+    await app.shows(() => expect(app.labelled('Edit brufen 400 mg')).toBeDefined());
+    app.labelled('Edit brufen 400 mg')!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
+    app.type('Name', 'Ibugesic');
+
+    app.save();
+    (await app.sent()).flush({
+      category: category('Pain Killer'),
+      medicine: { ...LIST.medicines[2]!, name: 'Ibugesic' },
+    });
+
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
+
+  it('focuses the search box when the renamed category no longer matches', async () => {
+    const app = await open('/medicine-master', ['view', 'add', 'edit']);
+    await search(app, 'antibiotics');
+    await openCategoryForm(app, 'Rename antibiotics');
+    app.type('Name', 'Infections');
+
+    saveCategory(app);
+    (await app.sent()).flush({ ...category('antibiotics'), name: 'Infections' });
+
+    await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
+  });
 });

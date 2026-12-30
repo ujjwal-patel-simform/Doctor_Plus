@@ -34,8 +34,23 @@
 @if (list()) {
 @if (!tree().length) {
 <p class="muted">No medicines yet.</p>
+} @else {
+<div class="search">
+  <label for="medicine-search">Search by category, name, Strength, Form or Drug class</label>
+  <input
+    id="medicine-search"
+    type="search"
+    autocomplete="off"
+    [value]="search()"
+    (input)="searchFor($any($event.target).value)"
+  />
+</div>
+<!-- Always here, so that a search matching nothing is announced. -->
+<p class="muted no-match" role="status">
+  {{ shown().length ? '' : 'No medicine matches your search.' }}
+</p>
 }
-@for (category of tree(); track category.id) {
+@for (category of shown(); track category.id) {
 <section class="category">
   <div class="category-head">
     <h2 [id]="'category-name-' + category.id">
@@ -49,8 +64,8 @@
         <span class="label">
           <span>{{ category.name }}</span>
           <span class="count">
-            {{ category.medicines.length }}
-            {{ category.medicines.length === 1 ? 'medicine' : 'medicines' }}
+            {{ category.total }}
+            {{ category.total === 1 ? 'medicine' : 'medicines' }}
           </span>
         </span>
       </button>

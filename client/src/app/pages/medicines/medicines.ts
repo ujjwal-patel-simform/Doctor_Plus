@@ -63,6 +63,26 @@ export class Medicines {
           .sort(byNameThenStrength),
       }));
   });
+  protected readonly search = signal('');
+  private readonly sought = computed(() => this.search().trim().toLowerCase());
+  /**
+   * The tree as the search leaves it: a matching category with all its
+   * Medicines, any other with those that match, or not at all without one.
+   * `total` counts its Medicines, whether shown or not.
+   */
+  protected readonly shown = computed(() => {
+    const sought = this.sought();
+    const matches = (...values: string[]) =>
+      values.some((value) => value.toLowerCase().includes(sought));
+    return this.tree().flatMap((category) => {
+      const total = category.medicines.length;
+      if (matches(category.name)) return [{ ...category, total }];
+      const medicines = category.medicines.filter(({ name, strength, form, drugClass }) =>
+        matches(name, strength, form, drugClass),
+      );
+      return medicines.length ? [{ ...category, medicines, total }] : [];
+    });
+  });
   /** What the medicine popup suggests. */
   protected readonly suggestions = computed(() => {
     const medicines = this.list()?.medicines ?? [];
@@ -74,6 +94,8 @@ export class Medicines {
   });
   /** The ids of the categories that are open. All start closed. */
   private readonly opened = signal<ReadonlySet<string>>(new Set());
+  /** The ids of those closed during this search, which otherwise has all open. */
+  private readonly shut = signal<ReadonlySet<string>>(new Set());
   protected readonly mayAdd = computed(() => this.may('add'));
   protected readonly mayEdit = computed(() => this.may('edit'));
   /**
@@ -99,13 +121,19 @@ export class Medicines {
     this.api.medicines().subscribe({ next: (list) => this.list.set(list), error: () => undefined });
   }
 
-  protected isOpen(id: string): boolean {
-    return this.opened().has(id);
+  protected searchFor(value: string): void {
+    this.search.set(value);
+    this.shut.set(new Set());
   }
 
+  protected isOpen(id: string): boolean {
+    return this.sought() ? !this.shut().has(id) : this.opened().has(id);
+  }
+
+  /** While searching, what was open before is left as it was. */
   protected toggle(id: string): void {
-    this.opened.update((opened) => {
-      const next = new Set(opened);
+    (this.sought() ? this.shut : this.opened).update((ids) => {
+      const next = new Set(ids);
       if (!next.delete(id)) next.add(id);
       return next;
     });
@@ -155,11 +183,13 @@ export class Medicines {
     if (!target || target === 'new') return this.focus('[data-add]');
     const { id, categoryId } = target.medicine;
     const now = this.list()?.medicines.find((medicine) => medicine.id === id);
-    // The button may be in a closed category, or gone. Then its category takes the focus.
+    // The button may be in a closed category, or gone. Then its category takes the
+    // focus, or the search box if the search no longer shows that either.
     this.focus(
       `.panel:not([hidden]) [data-edit="${id}"]`,
       `[data-toggle="${now?.categoryId}"]`,
       `[data-toggle="${categoryId}"]`,
+      '#medicine-search',
       '[data-add]',
     );
   }
@@ -168,8 +198,14 @@ export class Medicines {
     const target = this.categoryTarget();
     this.categoryTarget.set(null);
     if (!target || target === 'new') this.focus('[data-add-category]');
-    // A renamed category may be gone, and its button with it.
-    else this.focus(`[data-rename="${target.id}"]`, '[data-add-category]');
+    // A renamed category may be gone, and its button with it. So may one that no
+    // longer matches the search, and then the search box takes the focus.
+    else
+      this.focus(
+        `[data-rename="${target.id}"]`,
+        ...(this.sought() ? ['#medicine-search'] : []),
+        '[data-add-category]',
+      );
   }
 
   /** Once the page is redrawn, focuses the first of these that is on it. */
