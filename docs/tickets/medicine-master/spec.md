@@ -16,11 +16,11 @@ A Medicine master page holding one shared tree of two levels: Medicine categorie
 
 1. As a Doctor, I want a Medicine master link in the sidebar, so that I can reach the list.
 2. As a Doctor, I want Medicines shown under their categories, so that I can find one by what it is used for.
-3. As a Doctor, I want the categories closed when the page opens, so that a long list stays short.
+3. As a Doctor, I want the categories open when the page opens, so that I see the whole list at once.
 4. As a Doctor, I want to open and close a category, so that I see only the Medicines I need.
 5. As a Doctor, I want each category to show how many Medicines it has, so that I know what is inside before opening it.
 6. As a Doctor, I want categories sorted by name, and Medicines by name then Strength, so that I can find one by eye.
-7. As a Doctor, I want each Medicine to show its name, Strength, Form, Drug class and status, so that I can tell similar Medicines apart.
+7. As a Doctor, I want each Medicine to show its name, Strength, Form and Drug class, and to be marked when Inactive, so that I can tell similar Medicines apart.
 8. As a Doctor, I want to be told when the list is empty, so that I know I can start adding.
 9. As a Doctor, I want to be told when a category has no Medicines, so that I do not think it failed to load.
 10. As a Doctor, I want to see what other Doctors added, so that we share one list.
@@ -55,7 +55,7 @@ A Medicine master page holding one shared tree of two levels: Medicine categorie
 30. As a Doctor, I want to rename a category, so that its Medicines all show under the corrected name.
 31. As a Doctor, I want a category name already in use to be refused, so that two categories are never merged or doubled by accident.
 32. As a Doctor, I want to confirm before a category is deleted, so that I do not delete one by mistake.
-33. As a Doctor, I want to be told to move or delete its Medicines when I try to delete a category that has some, so that no Medicine is left without a category.
+33. As a Doctor, I want Delete offered only on a category without Medicines, so that no Medicine is left without a category.
 34. As a Doctor, I want a category whose Medicines are all deleted to be deletable, so that old entries do not hold it in the tree.
 
 ### Deleted items
@@ -138,14 +138,15 @@ Each has its own error code and a message fit to show, beside the field it conce
 ### Client
 
 - The page is inside the sidebar layout, with a guard and sidebar link that follow the rights in the session.
-- The tree starts closed. Opening a category shows its Medicines with their actions. The count is of Medicines that are not deleted.
-- The page has Add medicine, Add category and Show deleted. A category has Rename and Delete.
+- The tree starts open, and each category can be closed. An open category shows its Medicines with their actions. The count is of Medicines that are not deleted.
+- The page says how many Medicines and categories there are. It has Add medicine, Add category and, under the tree, Show deleted.
+- A category has + Medicine, which opens the add popup with that category filled in, and Rename. One without Medicines also has Delete.
 - Medicines sort by name, then Strength in number order, so that 50 mg comes before 500 mg.
 - Search is over the whole tree and skips deleted items. A matching Medicine is shown under its category. A matching category shows all its Medicines. Matching categories are open while searching. No paging.
 - Medicine add and edit share one popup, and category add and rename share another, both in the style of the Disease popup. The category field suggests categories that are not deleted.
 - Show deleted opens one list with a section for categories and one for Medicines, each Medicine with its category name, each item with Restore.
 - Delete and restore use the styled confirmation popup, which names the item.
-- Pressing Delete on a category that has Medicines says to move or delete them first, without asking for confirmation. The server enforces the same rule.
+- A category that has Medicines is not offered Delete. The server enforces the same rule.
 - Status is changed only in the medicine popup, with no confirmation.
 - The result of an add, edit, rename, delete or restore is announced.
 
@@ -156,7 +157,7 @@ A good test uses only what a browser or caller can see: responses, what is on th
 No new test seams are needed.
 
 - **Server, through the HTTP API.** Build the real app on a temporary data folder. Cover adding, listing, editing, renaming, deleting and restoring both kinds, every row of the refusal table, duplicates differing only in capitals or spaces, the same name with another Strength or Form, a category created by saving a Medicine (and not created on refusal), the delete block with Active, Inactive and Deleted Medicines, restoring a Medicine with its category, 401 and 403 for each route, a custom Role ticked for some actions only, and both tables surviving a restart. Prior art: the Disease, Users and Roles tests.
-- **Client, through the app's routes** with a faked server. Cover the link and guard, controls by right, opening and closing categories, search, the popups, cancelling, the delete block message, the Show deleted list, both Restore offers and the ask message, and errors keeping what was typed. Prior art: the Disease page tests.
+- **Client, through the app's routes** with a faked server. Cover the link and guard, controls by right, opening and closing categories, search, the popups, cancelling, Delete only on empty categories, the Show deleted list, both Restore offers and the ask message, and errors keeping what was typed. Prior art: the Disease page tests.
 - **By hand:** the phone layout, both themes and keyboard use of the tree.
 
 ## Out of Scope

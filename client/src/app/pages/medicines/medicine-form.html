@@ -49,7 +49,7 @@
         <input
           id="medicine-category"
           name="category"
-          [value]="target()?.category ?? ''"
+          [value]="target()?.category ?? presetCategory()"
           list="medicine-categories"
           autocomplete="off"
           [attr.aria-invalid]="errors().category ? 'true' : null"

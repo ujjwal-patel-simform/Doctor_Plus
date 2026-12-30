@@ -65,7 +65,10 @@ export class Medicines {
   protected readonly list = signal<MedicineList | null>(null);
   /** The categories that are not deleted, each with its Medicines that are not. */
   protected readonly tree = computed(() => {
-    const { categories, medicines } = this.list() ?? { categories: [], medicines: [] };
+    const { categories, medicines } = this.list() ?? {
+      categories: [],
+      medicines: [],
+    };
     return categories
       .filter((category) => !category.deleted)
       .sort((a, b) => byText(a.name, b.name))
@@ -83,7 +86,10 @@ export class Medicines {
   );
   /** The deleted Medicines, each with its category. */
   protected readonly deleted = computed(() => {
-    const { categories, medicines } = this.list() ?? { categories: [], medicines: [] };
+    const { categories, medicines } = this.list() ?? {
+      categories: [],
+      medicines: [],
+    };
     return medicines
       .filter((medicine) => medicine.deleted)
       .sort(byNameThenStrength)
@@ -123,9 +129,9 @@ export class Medicines {
       drugClasses: used(medicines.map((medicine) => medicine.drugClass)),
     };
   });
-  /** The ids of the categories that are open. All start closed. */
-  private readonly opened = signal<ReadonlySet<string>>(new Set());
-  /** The ids of those closed during this search, which otherwise has all open. */
+  /** The ids of the categories that were closed. All start open. */
+  private readonly closed = signal<ReadonlySet<string>>(new Set());
+  /** The ids of those closed during this search, which starts with all open. */
   private readonly shut = signal<ReadonlySet<string>>(new Set());
   protected readonly mayAdd = computed(() => this.may('add'));
   protected readonly mayEdit = computed(() => this.may('edit'));
@@ -133,17 +139,26 @@ export class Medicines {
   /** What is being confirmed. Null while that popup is closed. */
   protected readonly question = signal<Question | null>(null);
   protected readonly fullName = fullName;
+  /** What is said of a Medicine under its name. */
+  protected readonly details = ({ form, drugClass }: Medicine) =>
+    [form, drugClass].filter(Boolean).join(', ');
   /**
    * What the medicine popup is for: a new Medicine, or the one being edited.
    * Null while it is closed.
    */
   protected readonly medicineTarget = signal<EditTarget | 'new' | null>(null);
+  /** The category a new Medicine is being added to, if it was added from one. */
+  protected readonly addingTo = signal<MedicineCategory | null>(null);
   /** What the category popup is for. Null while it is closed. */
   protected readonly categoryTarget = signal<MedicineCategory | 'new' | null>(null);
   /** What was just done. */
   protected readonly done = signal<string | null>(null);
-  /** The id of the category that Delete was refused for, as it has Medicines. */
-  protected readonly blocked = signal<string | null>(null);
+  protected readonly summary = computed(() => {
+    const tree = this.tree();
+    const medicines = tree.reduce((sum, category) => sum + category.medicines.length, 0);
+    const count = (of: number, one: string, many: string) => `${of} ${of === 1 ? one : many}`;
+    return `${count(medicines, 'medicine', 'medicines')} in ${count(tree.length, 'category', 'categories')}`;
+  });
 
   private may(action: Action): boolean {
     return !!this.session.session()?.rights['medicine-master'].includes(action);
@@ -155,7 +170,10 @@ export class Medicines {
 
   protected load(): void {
     // A failure to load is shown by the pop-up notice.
-    this.api.medicines().subscribe({ next: (list) => this.list.set(list), error: () => undefined });
+    this.api.medicines().subscribe({
+      next: (list) => this.list.set(list),
+      error: () => undefined,
+    });
   }
 
   protected searchFor(value: string): void {
@@ -164,27 +182,25 @@ export class Medicines {
   }
 
   protected isOpen(id: string): boolean {
-    return this.sought() ? !this.shut().has(id) : this.opened().has(id);
+    return !(this.sought() ? this.shut : this.closed)().has(id);
   }
 
   /** While searching, what was open before is left as it was. */
   protected toggle(id: string): void {
-    (this.sought() ? this.shut : this.opened).update((ids) => {
+    (this.sought() ? this.shut : this.closed).update((ids) => {
       const next = new Set(ids);
       if (!next.delete(id)) next.add(id);
       return next;
     });
   }
 
-  /** Takes away what was said about the last thing done. */
-  private clearNotices(): void {
+  /** Adds a Medicine, to the category if one is given, or edits the one given. */
+  protected openMedicineForm(
+    target: EditTarget | 'new',
+    addingTo: MedicineCategory | null = null,
+  ): void {
     this.done.set(null);
-    this.blocked.set(null);
-  }
-
-  /** Adds a Medicine, or edits the one given. */
-  protected openMedicineForm(target: EditTarget | 'new'): void {
-    this.clearNotices();
+    this.addingTo.set(addingTo);
     this.medicineTarget.set(target);
   }
 
@@ -194,7 +210,7 @@ export class Medicines {
   }
 
   protected ask(action: Confirmable, medicine: Medicine, category: MedicineCategory): void {
-    this.clearNotices();
+    this.done.set(null);
     const { id } = medicine;
     const name = fullName(medicine);
     const too = category.deleted
@@ -219,10 +235,8 @@ export class Medicines {
     );
   }
 
-  /** A category with Medicines cannot be deleted, so that is said instead of asked. */
-  protected askCategory(action: Confirmable, category: MedicineCategory, medicineCount = 0): void {
-    this.clearNotices();
-    if (medicineCount) return this.blocked.set(category.id);
+  protected askCategory(action: Confirmable, category: MedicineCategory): void {
+    this.done.set(null);
     const { id, name } = category;
     this.question.set(
       action === 'delete'
@@ -241,7 +255,7 @@ export class Medicines {
   protected restoreMedicineInstead(gone: { medicine: Medicine; category: MedicineCategory }): void {
     this.medicineTarget.set(null);
     this.ask('restore', gone.medicine, gone.category);
-    this.question.update((question) => question && { ...question, opener: '[data-add]' });
+    this.question.update((question) => question && { ...question, opener: this.addButton() });
   }
 
   /** As above, for the category with that name. */
@@ -277,8 +291,15 @@ export class Medicines {
   }
 
   private openCategory(id: string): void {
-    this.opened.update((opened) => new Set(opened).add(id));
-    this.shut.update((shut) => new Set([...shut].filter((other) => other !== id)));
+    const without = (ids: ReadonlySet<string>) => new Set([...ids].filter((other) => other !== id));
+    this.closed.update(without);
+    this.shut.update(without);
+  }
+
+  /** The button that opened the popup for a new Medicine. */
+  private addButton(): string {
+    const category = this.addingTo();
+    return category ? `[data-add-to="${category.id}"]` : '[data-add]';
   }
 
   protected closeQuestion(): void {
@@ -321,7 +342,7 @@ export class Medicines {
 
   /** Adds a category, or renames the one given. */
   protected openCategoryForm(target: MedicineCategory | 'new'): void {
-    this.clearNotices();
+    this.done.set(null);
     this.categoryTarget.set(target);
   }
 
@@ -342,7 +363,7 @@ export class Medicines {
   protected close(): void {
     const target = this.medicineTarget();
     this.medicineTarget.set(null);
-    if (!target || target === 'new') return this.focus('[data-add]');
+    if (!target || target === 'new') return this.focus(this.addButton(), '[data-add]');
     const { id, categoryId } = target.medicine;
     const now = this.list()?.medicines.find((medicine) => medicine.id === id);
     // The button may be in a closed category, or gone. Then its category takes the

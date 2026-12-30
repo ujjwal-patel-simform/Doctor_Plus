@@ -78,6 +78,8 @@ interface Offer {
 export class MedicineForm {
   /** What to edit, or null to add one. */
   readonly target = input.required<EditTarget | null>();
+  /** The category filled in for a new Medicine, if it is added from one. */
+  readonly presetCategory = input('');
   /** This and the one below are those already used, to suggest. */
   readonly categories = input.required<string[]>();
   readonly drugClasses = input.required<string[]>();

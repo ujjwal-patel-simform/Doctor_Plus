@@ -1,22 +1,18 @@
 <header>
-  <h1>Medicine master</h1>
+  <div>
+    <h1>Medicine master</h1>
+    @if (list()) {
+    <p class="muted summary">{{ summary() }}</p>
+    }
+  </div>
   <!-- Not before the list is read: a Medicine added then would look like the whole list. -->
-  @if (list()) {
+  @if (list() && mayAdd()) {
   <div class="page-actions">
-    @if (mayAdd()) {
-    <button data-add type="button" class="btn" (click)="openMedicineForm('new')">Add medicine</button>
     <button data-add-category type="button" class="btn" (click)="openCategoryForm('new')">
       Add category
     </button>
-    }
-    <button
-      data-show-deleted
-      type="button"
-      class="btn"
-      [attr.aria-expanded]="showDeleted()"
-      (click)="showDeleted.set(!showDeleted())"
-    >
-      Show deleted
+    <button data-add type="button" class="btn primary" (click)="openMedicineForm('new')">
+      Add medicine
     </button>
   </div>
   }
@@ -25,6 +21,7 @@
 @if (medicineTarget(); as open) {
 <app-medicine-form
   [target]="open === 'new' ? null : open"
+  [presetCategory]="addingTo()?.name ?? ''"
   [categories]="suggestions().categories"
   [drugClasses]="suggestions().drugClasses"
   (added)="medicineSaved($event, 'added')"
@@ -53,6 +50,135 @@
 />
 }
 @if (list()) {
+@if (!tree().length) {
+<p class="muted">No medicines yet.</p>
+} @else {
+<div class="search">
+  <label for="medicine-search">Search medicine, class or category</label>
+  <input
+    id="medicine-search"
+    type="search"
+    autocomplete="off"
+    [value]="search()"
+    (input)="searchFor($any($event.target).value)"
+  />
+</div>
+<!-- Always here, so that a search matching nothing is announced. -->
+<p class="muted no-match" role="status">
+  {{ shown().length ? '' : 'No medicine matches your search.' }}
+</p>
+}
+@if (shown().length) {
+<div class="tree">
+  @for (category of shown(); track category.id) {
+  <section class="category">
+    <div class="category-head">
+      <h2 [id]="'category-name-' + category.id">
+        <button
+          type="button"
+          [attr.data-toggle]="category.id"
+          [attr.aria-expanded]="isOpen(category.id)"
+          [attr.aria-controls]="'category-' + category.id"
+          (click)="toggle(category.id)"
+        >
+          <span class="label">
+            <span>{{ category.name }}</span>
+            <span class="count">
+              {{ category.total }}
+              <span class="visually-hidden">{{
+                category.total === 1 ? 'medicine' : 'medicines'
+              }}</span>
+            </span>
+          </span>
+        </button>
+      </h2>
+<div class="actions-of">      @if (mayAdd()) {
+      <button
+        type="button"
+        class="link"
+        [attr.data-add-to]="category.id"
+        [attr.aria-label]="'Add medicine to ' + category.name"
+        (click)="openMedicineForm('new', category)"
+      >
+        + Medicine
+      </button>
+      } @if (mayEdit()) {
+      <button
+        type="button"
+        class="link"
+        [attr.data-rename]="category.id"
+        [attr.aria-label]="'Rename ' + category.name"
+        (click)="openCategoryForm(category)"
+      >
+        Rename
+      </button>
+      }
+      <!-- One with Medicines cannot be deleted. -->
+      @if (mayDelete() && !category.total) {
+      <button
+        type="button"
+        class="link"
+        [attr.data-delete-category]="category.id"
+        [attr.aria-label]="'Delete ' + category.name + ' category'"
+        (click)="askCategory('delete', category)"
+      >
+        Delete
+      </button>
+      }</div>
+</div>
+    <div class="panel" [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
+      <ul [attr.aria-labelledby]="'category-name-' + category.id">
+        @for (medicine of category.medicines; track medicine.id) {
+        <li class="medicine">
+          <div class="about">
+            <p>
+              <b class="name">{{ medicine.name }}</b>&ngsp;
+              <span class="strength">{{ medicine.strength }}</span>
+            </p>
+            <p class="muted details">{{ details(medicine) }}</p>
+          </div>
+          <div class="actions-of">@if (medicine.status === 'inactive') {
+          <span class="tag">Inactive</span>
+          } @if (mayEdit()) {
+          <button
+            type="button"
+            class="btn"
+            [attr.data-edit]="medicine.id"
+            [attr.aria-label]="'Edit ' + fullName(medicine)"
+            (click)="openMedicineForm({ medicine, category: category.name })"
+          >
+            Edit
+          </button>
+          } @if (mayDelete()) {
+          <button
+            type="button"
+            class="btn"
+            [attr.data-delete]="medicine.id"
+            [attr.aria-label]="'Delete ' + fullName(medicine)"
+            (click)="ask('delete', medicine, category)"
+          >
+            Delete
+          </button>
+          }</div>
+        </li>
+        } @empty {
+        <li class="muted empty">No medicines in this category.</li>
+        }
+      </ul>
+    </div>
+  </section>
+  }
+</div>
+}
+<button
+  data-show-deleted
+  type="button"
+  class="link show-deleted"
+  [attr.aria-expanded]="showDeleted()"
+  (click)="showDeleted.set(!showDeleted())"
+>
+  Show deleted
+</button>
 @if (showDeleted()) {
 <section class="deleted" aria-labelledby="deleted-categories">
   <h2 id="deleted-categories">Deleted Categories</h2>
@@ -104,131 +230,6 @@
   } @else {
   <p class="muted">No deleted medicines.</p>
   }
-</section>
-}
-@if (!tree().length) {
-<p class="muted">No medicines yet.</p>
-} @else {
-<div class="search">
-  <label for="medicine-search">Search by category, name, Strength, Form or Drug class</label>
-  <input
-    id="medicine-search"
-    type="search"
-    autocomplete="off"
-    [value]="search()"
-    (input)="searchFor($any($event.target).value)"
-  />
-</div>
-<!-- Always here, so that a search matching nothing is announced. -->
-<p class="muted no-match" role="status">
-  {{ shown().length ? '' : 'No medicine matches your search.' }}
-</p>
-}
-@for (category of shown(); track category.id) {
-<section class="category">
-  <div class="category-head">
-    <h2 [id]="'category-name-' + category.id">
-      <button
-        type="button"
-        [attr.data-toggle]="category.id"
-        [attr.aria-expanded]="isOpen(category.id)"
-        [attr.aria-controls]="'category-' + category.id"
-        (click)="toggle(category.id)"
-      >
-        <span class="label">
-          <span>{{ category.name }}</span>
-          <span class="count">
-            {{ category.total }}
-            {{ category.total === 1 ? 'medicine' : 'medicines' }}
-          </span>
-        </span>
-      </button>
-    </h2>
-    @if (mayEdit()) {
-    <button
-      type="button"
-      class="btn"
-      [attr.data-rename]="category.id"
-      [attr.aria-label]="'Rename ' + category.name"
-      (click)="openCategoryForm(category)"
-    >
-      Rename
-    </button>
-    } @if (mayDelete()) {
-    <button
-      type="button"
-      class="btn"
-      [attr.data-delete-category]="category.id"
-      [attr.aria-label]="'Delete ' + category.name + ' category'"
-      (click)="askCategory('delete', category, category.total)"
-    >
-      Delete
-    </button>
-    }
-  </div>
-  @if (blocked() === category.id && category.total) {
-  <p class="error blocked" role="alert">
-    Move or delete the medicines in {{ category.name }} first.
-  </p>
-  }
-  <div class="panel" [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
-    @if (category.medicines.length) {
-    <table [attr.aria-labelledby]="'category-name-' + category.id">
-      <thead>
-        <tr>
-          <th scope="col">Name</th>
-          <th scope="col">Strength</th>
-          <th scope="col">Form</th>
-          <th scope="col">Drug class</th>
-          <th scope="col">Status</th>
-          @if (mayEdit() || mayDelete()) {
-          <th scope="col">Actions</th>
-          }
-        </tr>
-      </thead>
-      <tbody>
-        @for (medicine of category.medicines; track medicine.id) {
-        <tr>
-          <th scope="row">{{ medicine.name }}</th>
-          <td data-label="Strength">{{ medicine.strength }}</td>
-          <td data-label="Form">{{ medicine.form }}</td>
-          <td data-label="Drug class">{{ medicine.drugClass }}</td>
-          <td data-label="Status">{{ medicine.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
-          @if (mayEdit() || mayDelete()) {
-          <td>
-            <div class="row-actions">
-              @if (mayEdit()) {
-              <button
-                type="button"
-                class="btn"
-                [attr.data-edit]="medicine.id"
-                [attr.aria-label]="'Edit ' + fullName(medicine)"
-                (click)="openMedicineForm({ medicine, category: category.name })"
-              >
-                Edit
-              </button>
-              } @if (mayDelete()) {
-              <button
-                type="button"
-                class="btn"
-                [attr.data-delete]="medicine.id"
-                [attr.aria-label]="'Delete ' + fullName(medicine)"
-                (click)="ask('delete', medicine, category)"
-              >
-                Delete
-              </button>
-              }
-            </div>
-          </td>
-          }
-        </tr>
-        }
-      </tbody>
-    </table>
-    } @else {
-    <p class="muted empty">No medicines in this category.</p>
-    }
-  </div>
 </section>
 }
 }

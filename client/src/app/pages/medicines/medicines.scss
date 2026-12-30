@@ -4,38 +4,82 @@
 
 @include form.fields;
 @include list.page;
-@include list.table;
 @include list.deleted;
 
-.page-actions,
-.row-actions {
+.page-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
-// Above the tree here, next to the button that shows it.
-.deleted {
-  margin: 0 0 24px;
+.primary {
+  border-color: var(--act);
+  background: var(--act);
+  color: t.$on-field;
+
+  &:hover {
+    background: var(--field);
+  }
 }
 
 .search {
-  max-width: 30rem;
+  max-width: 28rem;
   margin: 14px 0;
 }
 
+.link {
+  min-height: t.$tap;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+// Wraps under the name as one, when there is no room beside it.
+.actions-of {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+
+.show-deleted {
+  margin-top: 12px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tree {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: t.$radius-card;
+}
+
 .category {
-  border-bottom: 1px solid var(--line);
+  & + & {
+    border-top: 1px solid var(--line);
+  }
 
   .category-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    column-gap: 16px;
+    padding: 0 10px 0 14px;
+    background: var(--soft);
   }
 
   h2 {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 12rem;
     margin: 0;
     font-size: 16px;
   }
@@ -43,60 +87,102 @@
   h2 button {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
-    min-height: t.$tap;
-    padding: 8px 0;
+    min-height: 48px;
+    padding: 0;
     border: 0;
     background: none;
-    color: var(--ink);
     font: inherit;
     text-align: start;
     cursor: pointer;
 
     // An arrow that turns down when open. The state is already announced.
     &::before {
-      content: '▸' / '';
-      width: 1em;
+      content: '';
+      flex: none;
+      width: 9px;
+      height: 9px;
+      border-right: 2.5px solid;
+      border-bottom: 2.5px solid;
+      rotate: -45deg;
     }
 
     &[aria-expanded='true']::before {
-      content: '▾' / '';
+      rotate: 45deg;
     }
+  }
 
-    span {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    // The count goes under a name too long to share its line.
-    .label {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px 12px;
-    }
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    overflow-wrap: anywhere;
   }
 
   .count {
     color: var(--mut);
     font-size: 14px;
-    font-weight: 400;
   }
 
-  table,
-  .empty,
-  .blocked {
-    margin-bottom: 12px;
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-}
 
-// The category's own line closes the table.
-.category tbody tr:last-child {
-  border-bottom: 0;
+  li {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 57px;
+    padding: 6px 14px 6px 34px;
+    border-top: 1px solid var(--line);
 
-  th,
-  td {
-    border-bottom: 0;
+    // The branch of the tree.
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      left: 19px;
+      background: var(--line);
+    }
+
+    &::before {
+      top: 0;
+      bottom: 0;
+      width: 2px;
+    }
+
+    &::after {
+      top: 50%;
+      width: 10px;
+      height: 2px;
+    }
+  }
+
+  .empty {
+    font-size: 14px;
+  }
+
+  .about {
+    flex: 1 1 12rem;
+    overflow-wrap: anywhere;
+  }
+
+  .details {
+    font-size: 14px;
+  }
+
+  .tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--soft);
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 700;
   }
 }

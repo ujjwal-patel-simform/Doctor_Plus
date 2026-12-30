@@ -17,7 +17,15 @@ const medicine = (
   drugClass = '',
   status = 'active',
 ) => ({
-  ...{ id: `${name} ${strength}`, name, categoryId, strength, form, drugClass, status },
+  ...{
+    id: `${name} ${strength}`,
+    name,
+    categoryId,
+    strength,
+    form,
+    drugClass,
+    status,
+  },
   deleted: false,
 });
 const LIST = {
@@ -64,7 +72,10 @@ describe('Medicine master page', () => {
         for (const request of server.match('/api/session')) {
           request.flush(sessionWith({ 'medicine-master': rights }));
         }
-        for (const request of server.match({ method: 'GET', url: '/api/medicines' })) {
+        for (const request of server.match({
+          method: 'GET',
+          url: '/api/medicines',
+        })) {
           if (list) request.flush(list);
         }
         for (const request of server.match('/api/health')) {
@@ -81,11 +92,15 @@ describe('Medicine master page', () => {
     const categories = () =>
       toggles().map((toggle) => toggle.textContent!.trim().replace(/\s+/g, ' '));
     const toggle = (name: string) => toggles().find((b) => b.textContent!.includes(name))!;
-    /** The rows that can be seen. */
+    /** The Medicines that can be seen: name, Strength, what is said under them, and any mark. */
     const rows = () =>
-      all('tbody tr')
+      all('li.medicine')
         .filter((row) => !row.closest('[hidden]'))
-        .map((row) => [...row.children].map((cell) => cell.textContent!.trim()));
+        .map((row) =>
+          ['.name', '.strength', '.details', '.tag'].map(
+            (part) => row.querySelector(part)?.textContent?.trim() ?? '',
+          ),
+        );
     const button = (name: string) =>
       all<HTMLButtonElement>('button').find((b) => b.textContent!.trim() === name);
     const labelled = (label: string) =>
@@ -130,17 +145,32 @@ describe('Medicine master page', () => {
 
     return {
       ...{ router, element, all, shows, text, links, categories, toggle, rows },
-      ...{ button, labelled, reads, field, type, suggestions, openForm, save, sent, errorOf },
+      ...{
+        button,
+        labelled,
+        reads,
+        field,
+        type,
+        suggestions,
+        openForm,
+        save,
+        sent,
+        errorOf,
+      },
     };
   }
 
   type Page = Awaited<ReturnType<typeof open>>;
 
-  /** Waits for the tree, and opens the category. */
-  const openCategory = async (app: Page, name: string) => {
-    await app.shows(() => expect(app.toggle(name)).toBeDefined());
+  /** Waits for the tree, in which the category is open. */
+  const seeCategory = async (app: Page, name: string) => {
+    await app.shows(() => expect(app.toggle(name)?.getAttribute('aria-expanded')).toBe('true'));
+  };
+  /** Presses the category, and waits for it to be closed. */
+  const closeCategory = async (app: Page, name: string) => {
+    await seeCategory(app, name);
     app.toggle(name).click();
-    await app.shows(() => expect(app.toggle(name).getAttribute('aria-expanded')).toBe('true'));
+    await app.shows(() => expect(app.toggle(name).getAttribute('aria-expanded')).toBe('false'));
   };
 
   it('is linked from the sidebar with View', async () => {
@@ -157,7 +187,7 @@ describe('Medicine master page', () => {
     expect(app.links()).toEqual(['System status']);
   });
 
-  it('shows the categories closed, sorted by name, with their counts', async () => {
+  it('shows the categories open, sorted by name, with their counts', async () => {
     const gone = { ...medicine('Aspirin', 'antibiotics'), deleted: true };
     const app = await open('/medicine-master', ['view'], {
       ...LIST,
@@ -168,34 +198,49 @@ describe('Medicine master page', () => {
       expect(app.categories()).toEqual(['antibiotics 1 medicine', 'Pain Killer 3 medicines']),
     );
     expect(document.title).toBe('Medicine master - Doctor+');
-    expect(app.rows()).toEqual([]);
+    expect(app.rows()).toHaveLength(4);
+    expect(app.text('.summary')).toBe('4 medicines in 2 categories');
   });
 
-  it('opens and closes a category with a button that names what it controls', async () => {
+  it('closes and opens a category with a button that names what it controls', async () => {
     const app = await open();
 
-    await openCategory(app, 'antibiotics');
+    await closeCategory(app, 'Pain Killer');
 
-    const toggle = app.toggle('antibiotics');
+    const toggle = app.toggle('Pain Killer');
     // A button, so the keyboard and screen readers can work it.
     expect(toggle.type).toBe('button');
     const controlled = toggle.getAttribute('aria-controls')!;
-    expect(app.element.querySelector(`[id="${controlled}"]`)!.textContent).toContain('Azee');
+    expect(app.element.querySelector(`[id="${controlled}"]`)!.textContent).toContain('brufen');
     expect(app.rows().map((row) => row[0])).toEqual(['Azee']);
     toggle.click();
-    await app.shows(() => expect(app.rows()).toEqual([]));
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await app.shows(() => expect(app.rows()).toHaveLength(4));
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('adds to a category from its own button, which gets the focus back', async () => {
+    const app = await open();
+    await app.shows(() => expect(app.labelled('Add medicine to Pain Killer')).toBeDefined());
+
+    app.labelled('Add medicine to Pain Killer')!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
+
+    expect(app.field('Category').value).toBe('Pain Killer');
+    app.button('Cancel')!.click();
+    await app.shows(() =>
+      expect(document.activeElement).toBe(app.labelled('Add medicine to Pain Killer')),
+    );
   });
 
   it('shows the Medicines by name, then Strength in number order', async () => {
     const app = await open();
 
-    await openCategory(app, 'Pain Killer');
+    await seeCategory(app, 'Pain Killer');
 
-    expect(app.rows()).toEqual([
-      ['brufen', '400 mg', 'Tablet', 'NSAID', 'Active'],
-      ['Crocin', '50 mg', 'Syrup', 'Analgesic', 'Inactive'],
-      ['Crocin', '500 mg', 'Tablet', 'Analgesic', 'Active'],
+    expect(app.rows().slice(1)).toEqual([
+      ['brufen', '400 mg', 'Tablet, NSAID', ''],
+      ['Crocin', '50 mg', 'Syrup, Analgesic', 'Inactive'],
+      ['Crocin', '500 mg', 'Tablet, Analgesic', ''],
     ]);
   });
 
@@ -206,7 +251,7 @@ describe('Medicine master page', () => {
       medicines: strengths.map((strength) => medicine('Dolo', 'Fever', strength)),
     });
 
-    await openCategory(app, 'Fever');
+    await seeCategory(app, 'Fever');
 
     expect(app.rows().map((row) => row[1])).toEqual([
       '',
@@ -219,7 +264,10 @@ describe('Medicine master page', () => {
   });
 
   it('says when the list is empty', async () => {
-    const app = await open('/medicine-master', ['view'], { categories: [], medicines: [] });
+    const app = await open('/medicine-master', ['view'], {
+      categories: [],
+      medicines: [],
+    });
 
     await app.shows(() => expect(app.element.textContent).toContain('No medicines yet.'));
   });
@@ -350,7 +398,9 @@ describe('Medicine master page', () => {
     [
       'an unusable Drug class',
       400,
-      { details: [{ field: 'body.drugClass', message: 'Use 100 characters or fewer.' }] },
+      {
+        details: [{ field: 'body.drugClass', message: 'Use 100 characters or fewer.' }],
+      },
       'Drug class',
     ],
   ])('says beside the field about %s, keeping what was typed', async (_, status, error, label) => {
@@ -414,12 +464,12 @@ describe('Medicine master page', () => {
       medicines: [],
     });
 
-    await openCategory(app, 'Fever');
+    await seeCategory(app, 'Fever');
 
     expect(app.categories()).toEqual(['Fever 0 medicines']);
     expect(app.element.textContent).toContain('No medicines in this category.');
     expect(app.element.textContent).not.toContain('No medicines yet.');
-    expect(app.element.querySelector('table')).toBeNull();
+    expect(app.rows()).toEqual([]);
   });
 
   it('adds a category, and says so', async () => {
@@ -503,7 +553,10 @@ describe('Medicine master page', () => {
 
     saveCategory(app);
     const request = await app.sent();
-    const error = { code: 'not_found', message: 'That category was not found.' };
+    const error = {
+      code: 'not_found',
+      message: 'That category was not found.',
+    };
     request.flush({ error }, { status: 404, statusText: 'Not Found' });
     app.reads({ ...LIST, categories: [category('Pain Killer')] });
     await app.shows(() => expect(app.categories()).toHaveLength(1));
@@ -514,7 +567,7 @@ describe('Medicine master page', () => {
 
   /** Opens the category, and the popup editing the Medicine in it. */
   const openEdit = async (app: Page, name: string, of = 'Crocin 500 mg Tablet') => {
-    await openCategory(app, name);
+    await seeCategory(app, name);
     app.labelled(`Edit ${of}`)!.click();
     await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
   };
@@ -525,10 +578,9 @@ describe('Medicine master page', () => {
   it('offers Edit only with the Edit right', async () => {
     const app = await open('/medicine-master', ['view', 'add']);
 
-    await openCategory(app, 'Pain Killer');
+    await seeCategory(app, 'Pain Killer');
 
     expect(app.labelled('Edit Crocin 500 mg Tablet')).toBeUndefined();
-    expect(app.all('th').map((th) => th.textContent!.trim())).not.toContain('Actions');
   });
 
   it('opens the popup with the present details', async () => {
@@ -547,6 +599,7 @@ describe('Medicine master page', () => {
 
   it('saves the changes, moving the Medicine, and says so', async () => {
     const app = await open('/medicine-master', EDITOR);
+    await closeCategory(app, 'antibiotics');
     await openEdit(app, 'Pain Killer');
     app.type('Category', 'antibiotics');
     app.type('Strength', '650 mg');
@@ -592,7 +645,7 @@ describe('Medicine master page', () => {
     });
 
     await app.shows(() =>
-      expect(app.rows().map((row) => row[0])).toEqual(['Anacin', 'brufen', 'Crocin']),
+      expect(app.rows().map((row) => row[0])).toEqual(['Azee', 'Anacin', 'brufen', 'Crocin']),
     );
     await app.shows(() =>
       expect(document.activeElement).toBe(app.labelled('Edit Anacin 500 mg Tablet')),
@@ -638,7 +691,10 @@ describe('Medicine master page', () => {
     await openEdit(app, 'Pain Killer');
 
     app.save();
-    const error = { code: 'not_found', message: 'That medicine was not found.' };
+    const error = {
+      code: 'not_found',
+      message: 'That medicine was not found.',
+    };
     (await app.sent()).flush({ error }, { status: 404, statusText: 'Not Found' });
     app.reads({ ...LIST, medicines: LIST.medicines.slice(1) });
     await app.shows(() => expect(app.categories()[1]).toBe('Pain Killer 2 medicines'));
@@ -666,9 +722,7 @@ describe('Medicine master page', () => {
     await search(app, value);
 
     // The category is open, and still counts all its Medicines.
-    await app.shows(() =>
-      expect(app.rows().map((row) => `${row[0]} ${row[1]}`)).toEqual(found),
-    );
+    await app.shows(() => expect(app.rows().map((row) => `${row[0]} ${row[1]}`)).toEqual(found));
     expect(app.categories()).toEqual(['Pain Killer 3 medicines']);
   });
 
@@ -683,7 +737,7 @@ describe('Medicine master page', () => {
 
   it('shows the whole tree again, as it was, when the search is cleared', async () => {
     const app = await open();
-    await openCategory(app, 'antibiotics');
+    await closeCategory(app, 'Pain Killer');
     await search(app, 'crocin');
     await app.shows(() => expect(names(app)).toEqual(['Crocin', 'Crocin']));
 
@@ -761,7 +815,10 @@ describe('Medicine master page', () => {
     app.type('Name', 'Infections');
 
     saveCategory(app);
-    (await app.sent()).flush({ ...category('antibiotics'), name: 'Infections' });
+    (await app.sent()).flush({
+      ...category('antibiotics'),
+      name: 'Infections',
+    });
 
     await app.shows(() => expect(document.activeElement).toBe(app.field('Search')));
   });
@@ -788,9 +845,10 @@ describe('Medicine master page', () => {
 
   /** Presses Delete on brufen, or Restore on Dolo, and waits for the popup. */
   const ask = async (app: Page, action: 'Delete' | 'Restore') => {
-    if (action === 'Delete') await openCategory(app, 'Pain Killer');
+    if (action === 'Delete') await seeCategory(app, 'Pain Killer');
     else await showDeleted(app);
-    const label = action === 'Delete' ? 'Delete brufen 400 mg Tablet' : 'Restore Dolo 650 mg Tablet';
+    const label =
+      action === 'Delete' ? 'Delete brufen 400 mg Tablet' : 'Restore Dolo 650 mg Tablet';
     const opener = () => app.labelled(label)!;
     await app.shows(() => expect(opener()).toBeDefined());
     opener().click();
@@ -825,7 +883,7 @@ describe('Medicine master page', () => {
 
   it('offers Delete and Restore only with the Delete right', async () => {
     const app = await open('/medicine-master', ['view', 'add', 'edit'], WITH_GONE);
-    await openCategory(app, 'Pain Killer');
+    await seeCategory(app, 'Pain Killer');
 
     await showDeleted(app);
 
@@ -860,11 +918,14 @@ describe('Medicine master page', () => {
 
     expect(request.request.method).toBe('DELETE');
     expect(request.request.url).toBe('/api/medicines/brufen%20400%20mg');
-    request.flush({ category: category('Pain Killer'), medicine: { ...BRUFEN, deleted: true } });
+    request.flush({
+      category: category('Pain Killer'),
+      medicine: { ...BRUFEN, deleted: true },
+    });
     await app.shows(() => {
       expect(app.element.querySelector('dialog')).toBeNull();
       expect(app.categories()).toContain('Pain Killer 2 medicines');
-      expect(names(app)).toEqual(['Crocin', 'Crocin']);
+      expect(names(app)).toEqual(['Azee', 'Crocin', 'Crocin']);
       expect(app.text('[role="status"].done')).toBe('brufen 400 mg Tablet was deleted.');
     });
     await app.shows(() => expect(document.activeElement).toBe(app.toggle('Pain Killer')));
@@ -884,16 +945,12 @@ describe('Medicine master page', () => {
 
     expect(request.request.method).toBe('POST');
     expect(request.request.url).toBe('/api/medicines/Dolo%20650%20mg/restore');
-    request.flush({ category: category('Pain Killer'), medicine: { ...GONE, deleted: false } });
+    request.flush({
+      category: category('Pain Killer'),
+      medicine: { ...GONE, deleted: false },
+    });
     await app.shows(() => {
-      expect(app.rows()).toContainEqual([
-        'Dolo',
-        '650 mg',
-        'Tablet',
-        'Analgesic',
-        'Inactive',
-        'Delete',
-      ]);
+      expect(app.rows()).toContainEqual(['Dolo', '650 mg', 'Tablet, Analgesic', 'Inactive']);
       expect(deletedRows(app)).toEqual([]);
       expect(app.text('[role="status"].done')).toBe('Dolo 650 mg Tablet was restored.');
     });
@@ -905,17 +962,20 @@ describe('Medicine master page', () => {
   it.each([
     ['Delete', 'not_found', 'That medicine was not found.', 404],
     ['Restore', 'not_deleted', 'That medicine has already been restored.', 409],
-  ] as const)('reads the list again when %s is out of date', async (action, code, message, status) => {
-    const app = await deleting();
-    await ask(app, action);
+  ] as const)(
+    'reads the list again when %s is out of date',
+    async (action, code, message, status) => {
+      const app = await deleting();
+      await ask(app, action);
 
-    confirm(app, `${action} medicine`);
-    (await app.sent()).flush({ error: { code, message } }, { status, statusText: 'Refused' });
+      confirm(app, `${action} medicine`);
+      (await app.sent()).flush({ error: { code, message } }, { status, statusText: 'Refused' });
 
-    await vi.waitFor(() => expect(app.reads({ ...LIST, medicines: [] })).toBe(1));
-    await app.shows(() => expect(app.categories()).toContain('Pain Killer 0 medicines'));
-    expect(app.text('dialog [role="alert"]')).toBe(message);
-  });
+      await vi.waitFor(() => expect(app.reads({ ...LIST, medicines: [] })).toBe(1));
+      await app.shows(() => expect(app.categories()).toContain('Pain Killer 0 medicines'));
+      expect(app.text('dialog [role="alert"]')).toBe(message);
+    },
+  );
 
   const ZINC = { ...category('Zinc'), deleted: true };
   const WITH_EMPTY = {
@@ -923,7 +983,6 @@ describe('Medicine master page', () => {
     medicines: [...LIST.medicines, { ...medicine('Dolo', 'Fever'), deleted: true }],
   };
   const emptied = (rights: Action[] = DELETER) => open('/medicine-master', rights, WITH_EMPTY);
-  const BLOCKED = 'Move or delete the medicines in Pain Killer first.';
 
   const press = async (app: Page, label: string) => {
     await app.shows(() => expect(app.labelled(label)).toBeDefined());
@@ -972,21 +1031,21 @@ describe('Medicine master page', () => {
     expect(app.labelled('Restore Zinc category')).toBeUndefined();
   });
 
-  it('says to move or delete the Medicines first, without asking to confirm', async () => {
+  it('offers Delete only on a category without Medicines', async () => {
     const app = await emptied();
 
-    await press(app, 'Delete Pain Killer category');
+    await app.shows(() => expect(app.labelled('Delete Fever category')).toBeDefined());
 
-    await app.shows(() => expect(app.text('.category [role="alert"]')).toBe(BLOCKED));
-    expect(app.element.querySelector('dialog')).toBeNull();
-    // It goes once something else is done.
-    await askCategory(app, 'Delete Fever category');
-    expect(app.element.querySelector('.category [role="alert"]')).toBeNull();
+    expect(app.labelled('Delete Pain Killer category')).toBeUndefined();
   });
 
   it.each([
     ['Delete Fever category', 'Delete category', 'Delete Fever? Its record is kept'],
-    ['Restore Zinc category', 'Restore category', 'Restore Zinc? Its deleted medicines stay deleted.'],
+    [
+      'Restore Zinc category',
+      'Restore category',
+      'Restore Zinc? Its deleted medicines stay deleted.',
+    ],
   ])('asks before %s, and cancelling changes nothing', async (label, heading, text) => {
     const app = await emptied();
 
@@ -1077,7 +1136,10 @@ describe('Medicine master page', () => {
   });
 
   const ADDER: Action[] = ['view', 'add', 'delete'];
-  const OLD = { ...medicine('Zincovit', 'Zinc', '5 mg', 'Tablet'), deleted: true };
+  const OLD = {
+    ...medicine('Zincovit', 'Zinc', '5 mg', 'Tablet'),
+    deleted: true,
+  };
   const WITH_ZINC = {
     categories: [...LIST.categories, ZINC],
     medicines: [...LIST.medicines, OLD],
@@ -1093,7 +1155,12 @@ describe('Medicine master page', () => {
     message: 'This category was deleted. Restore it instead.',
     category: ZINC,
   };
-  const TYPED = { Name: 'Zincovit', Category: 'zinc', Strength: '5 mg', Form: 'Tablet' };
+  const TYPED = {
+    Name: 'Zincovit',
+    Category: 'zinc',
+    Strength: '5 mg',
+    Form: 'Tablet',
+  };
   const restoreInForm = (app: Page) =>
     app.element.querySelector<HTMLButtonElement>('dialog button[data-restore-instead]');
   const dialogs = (app: Page) => app.all('dialog');
@@ -1131,7 +1198,10 @@ describe('Medicine master page', () => {
     const request = await app.sent();
 
     expect(request.request.url).toBe('/api/medicines/Zincovit%205%20mg/restore');
-    request.flush({ category: category('Zinc'), medicine: { ...OLD, deleted: false } });
+    request.flush({
+      category: category('Zinc'),
+      medicine: { ...OLD, deleted: false },
+    });
     await app.shows(() => {
       expect(app.categories()).toContain('Zinc 1 medicine');
       expect(app.text('[role="status"].done')).toBe('Zincovit 5 mg Tablet was restored.');
