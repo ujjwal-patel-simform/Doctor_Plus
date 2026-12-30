@@ -120,7 +120,6 @@ export class Medicines {
     const medicines = this.list()?.medicines ?? [];
     return {
       categories: this.tree().map((category) => category.name),
-      forms: used(medicines.map((medicine) => medicine.form)),
       drugClasses: used(medicines.map((medicine) => medicine.drugClass)),
     };
   });

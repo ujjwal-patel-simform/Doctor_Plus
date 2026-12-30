@@ -28,6 +28,18 @@ import {
 import { Confirm, Confirmation } from '../../shared/confirm/confirm';
 import { CATEGORY_TAKEN, MEDICINE_TAKEN, restoreCategoryQuestion } from './refusals';
 
+/** The server refuses any other. */
+const FORMS = [
+  'Tablet',
+  'Syrup',
+  'Capsule',
+  'Sachet',
+  'Inhaler',
+  'Injection',
+  'Drops',
+  'Cream',
+];
+
 /** What is wrong with each field, and with the form as a whole. */
 type Errors = Partial<Record<keyof NewMedicine | 'whole', string>>;
 
@@ -66,9 +78,8 @@ interface Offer {
 export class MedicineForm {
   /** What to edit, or null to add one. */
   readonly target = input.required<EditTarget | null>();
-  /** This and the two below are those already used, to suggest. */
+  /** This and the one below are those already used, to suggest. */
   readonly categories = input.required<string[]>();
-  readonly forms = input.required<string[]>();
   readonly drugClasses = input.required<string[]>();
 
   readonly added = output<SavedMedicine>();
@@ -80,6 +91,8 @@ export class MedicineForm {
   /** What the list shows is out of date. */
   readonly stale = output<void>();
   readonly closed = output<void>();
+
+  protected readonly forms = FORMS;
 
   private readonly api = inject(ApiService);
   private readonly injector = inject(Injector);

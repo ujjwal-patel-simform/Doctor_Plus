@@ -39,7 +39,7 @@ A Medicine master page holding one shared tree of two levels: Medicine categorie
 17. As a Doctor, I want a typed category that differs only in capitals or spaces to use the existing one, so that one category does not appear twice.
 18. As a Doctor, I want a new Medicine to start as Active, so that I do not have to set it each time.
 19. As a Doctor, I want Strength, Form and Drug class to be optional, so that I can add a Medicine with only what I know.
-20. As a Doctor, I want Forms and Drug classes already used to be suggested, so that I write them the same way each time.
+20. As a Doctor, I want to pick the Form from a fixed list, and have Drug classes already used suggested, so that I write them the same way each time.
 21. As a Doctor, I want to be told when the name, category or status is missing, so that no Medicine is half filled in.
 22. As a Doctor, I want to add the same name with a different Strength or Form, so that each preparation is listed.
 23. As a Doctor, I want a Medicine with the same name, Strength and Form as another to be refused, so that I do not create it twice.
@@ -92,7 +92,8 @@ A Medicine master page holding one shared tree of two levels: Medicine categorie
 - Name, category and status are required. Strength, Form and Drug class may be blank.
 - Category names are unique ignoring capitals, counting deleted ones.
 - Medicines are unique on name, Strength and Form together, ignoring capitals, counting Inactive and Deleted ones, across all categories. A blank Strength or Form counts as a value. So restoring never clashes.
-- A Form or Drug class that matches one already stored, ignoring capitals, is saved with the stored spelling.
+- Form is blank or one of Tablet, Syrup, Capsule, Sachet, Inhaler, Injection, Drops and Cream. The server refuses any other.
+- A Drug class that matches one already stored, ignoring capitals, is saved with the stored spelling.
 - The list starts empty, in every environment.
 
 ### Rules
@@ -164,6 +165,7 @@ No new test seams are needed.
 - Categories inside categories, or a Medicine in more than one category.
 - Merging categories. Move each Medicine with Edit, then delete the empty category.
 - Separate master lists for Strength, Form or Drug class.
+- Adding to or changing the list of Forms from the app.
 - Importing or seeding Medicines.
 - Showing who added or changed an item, or keeping a history of earlier changes.
 - Removing anything for good.

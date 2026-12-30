@@ -3,13 +3,13 @@ import { z } from 'zod';
 import type { MedicineController } from '../controllers/medicine.controller.js';
 import { requireRight } from '../middleware/require-right.js';
 import { validate } from '../middleware/validate.js';
-import { optionalText, requiredText, status } from './fields.js';
+import { medicineForm, optionalText, requiredText, status } from './fields.js';
 
 const newMedicine = z.strictObject({
   name: requiredText('Enter a name.'),
   category: requiredText('Enter a category.'),
   strength: optionalText(),
-  form: optionalText(),
+  form: medicineForm(),
   drugClass: optionalText(),
   status: status.default('active'),
 });

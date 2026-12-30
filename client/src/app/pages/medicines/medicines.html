@@ -26,7 +26,6 @@
 <app-medicine-form
   [target]="open === 'new' ? null : open"
   [categories]="suggestions().categories"
-  [forms]="suggestions().forms"
   [drugClasses]="suggestions().drugClasses"
   (added)="medicineSaved($event, 'added')"
   (saved)="medicineSaved($event, 'saved')"

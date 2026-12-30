@@ -86,7 +86,7 @@ How much of the drug one measure of a Medicine holds, such as 500 mg.
 _Avoid_: Dose, dosage
 
 **Form**:
-The physical kind of a Medicine, such as Tablet or Syrup.
+The physical kind of a Medicine: Tablet, Syrup, Capsule, Sachet, Inhaler, Injection, Drops or Cream. It may be left blank.
 _Avoid_: Type
 
 **Inactive Medicine**:

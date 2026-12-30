@@ -89,16 +89,15 @@ const categoryOf = (categories: Entity<MedicineCategory>[], { categoryId }: Medi
   categories.find((category) => category.id === categoryId)!;
 
 /**
- * The fields to save for a Medicine, with Form and Drug class spelled as these
- * others spell them.
+ * The fields to save for a Medicine, with Drug class spelled as these others
+ * spell it.
  */
-const spelledAsStored = <Fields extends Pick<Medicine, 'form' | 'drugClass'>>(
+const spelledAsStored = <Fields extends Pick<Medicine, 'drugClass'>>(
   others: Medicine[],
   fields: Fields,
 ) => ({
   ...fields,
-  form: storedSpelling(others, 'form', fields.form),
-  drugClass: storedSpelling(others, 'drugClass', fields.drugClass),
+  drugClass: storedDrugClass(others, fields.drugClass),
 });
 
 /** A saved Medicine and its category, as callers see them. */
@@ -121,8 +120,8 @@ function nameRefusal(others: Entity<MedicineCategory>[], name: string) {
 }
 
 /** The stored spelling of a value that differs only in capitals, or the value. */
-const storedSpelling = (medicines: Medicine[], field: 'form' | 'drugClass', value: string) =>
-  medicines.find((medicine) => same(medicine[field], value))?.[field] ?? value;
+const storedDrugClass = (medicines: Medicine[], value: string) =>
+  medicines.find((medicine) => same(medicine.drugClass, value))?.drugClass ?? value;
 
 /** What is saved to record who changed a record, and when. */
 const updatedBy = (editorId: string) => ({

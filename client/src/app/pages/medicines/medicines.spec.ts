@@ -249,14 +249,27 @@ describe('Medicine master page', () => {
     expect(app.field('Status').value).toBe('active');
   });
 
-  it('suggests the categories, Forms and Drug classes already used, each once', async () => {
+  it('suggests the categories and Drug classes already used, each once', async () => {
     const app = await open();
 
     await app.openForm();
 
     expect(app.suggestions('Category')).toEqual(['antibiotics', 'Pain Killer']);
-    expect(app.suggestions('Form')).toEqual(['Syrup', 'Tablet']);
     expect(app.suggestions('Drug class')).toEqual(['Analgesic', 'NSAID']);
+  });
+
+  it('offers Form as a dropdown of the fixed Forms, which may be left blank', async () => {
+    const app = await open();
+
+    await app.openForm();
+
+    const form = app.field('Form') as HTMLSelectElement;
+    expect(form.tagName).toBe('SELECT');
+    expect([...form.options].map((option) => option.value)).toEqual([
+      '',
+      ...['Tablet', 'Syrup', 'Capsule', 'Sachet'],
+      ...['Inhaler', 'Injection', 'Drops', 'Cream'],
+    ]);
   });
 
   const FILLED = { Name: 'Cetzine', Category: 'Allergy', Strength: '10 mg' };

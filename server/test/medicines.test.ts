@@ -72,7 +72,7 @@ describe('Medicines', () => {
     ['name', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
     ['category', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
     ['strength', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
-    ['form', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['form', 'an unlisted', 'Powder', 'Choose a Form from the list.'],
     ['drugClass', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
     ['status', 'an unknown', 'gone', 'Choose active or inactive.'],
   ])('are refused for %s: %s one', async (field, _kind, value, message) => {
@@ -101,7 +101,7 @@ describe('Medicines', () => {
       name: ' Crocin \t Advance ',
       category: '  Pain   Killer ',
       strength: ' 500   mg ',
-      form: ' Film   tablet ',
+      form: ' Tablet ',
       drugClass: '  Non   opioid ',
     });
 
@@ -109,12 +109,22 @@ describe('Medicines', () => {
     expect(added.body.medicine).toMatchObject({
       name: 'Crocin Advance',
       strength: '500 mg',
-      form: 'Film tablet',
+      form: 'Tablet',
       drugClass: 'Non opioid',
     });
   });
 
-  it('take the stored spelling of a category, Form and Drug class', async () => {
+  it.each(['Tablet', 'Syrup', 'Capsule', 'Sachet', 'Inhaler', 'Injection', 'Drops', 'Cream'])(
+    'can have the Form %s',
+    async (form) => {
+      const added = await (await doctor()).post(URL).send({ ...CROCIN, form });
+
+      expect(added.status).toBe(201);
+      expect(added.body.medicine.form).toBe(form);
+    },
+  );
+
+  it('take the stored spelling of a category and Drug class, and the listed one of a Form', async () => {
     const agent = await doctor();
     const first = await agent.post(URL).send(CROCIN);
 
@@ -434,22 +444,22 @@ describe('Editing a Medicine', () => {
     expect((await agent.get(URL)).body.categories).toHaveLength(1);
   });
 
-  it('can change the capitals of its own name, Form and Drug class', async () => {
+  it('can change the capitals of its own name and Drug class', async () => {
     const { agent, url } = await withCrocin();
-    const changes = { name: 'CROCIN', form: 'TABLET', drugClass: 'analgesic' };
+    const changes = { name: 'CROCIN', drugClass: 'analgesic' };
 
     const edited = await agent.put(url).send({ ...CROCIN, ...changes });
 
     expect(edited.body.medicine).toMatchObject(changes);
   });
 
-  it('takes the stored spelling of another Form and Drug class', async () => {
+  it('takes the listed spelling of a Form, and the stored one of a Drug class', async () => {
     const { agent, url } = await withCrocin();
-    await agent.post(URL).send({ name: 'ORS', category: 'Fluids', form: 'Powder' });
+    await agent.post(URL).send({ name: 'ORS', category: 'Fluids', drugClass: 'Salts' });
 
-    const edited = await agent.put(url).send({ ...CROCIN, form: 'POWDER' });
+    const edited = await agent.put(url).send({ ...CROCIN, form: 'SACHET', drugClass: 'SALTS' });
 
-    expect(edited.body.medicine.form).toBe('Powder');
+    expect(edited.body.medicine).toMatchObject({ form: 'Sachet', drugClass: 'Salts' });
   });
 
   it.each([

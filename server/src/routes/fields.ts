@@ -12,4 +12,23 @@ export const requiredText = (missing: string) => tidied(missing).pipe(z.string()
 /** May be left out, which is the same as blank. */
 export const optionalText = () => tidied('Enter text.').default('');
 
+const FORMS = [
+  'Tablet',
+  'Syrup',
+  'Capsule',
+  'Sachet',
+  'Inhaler',
+  'Injection',
+  'Drops',
+  'Cream',
+];
+
+/** One of the fixed Forms, in any capitals, or blank. */
+export const medicineForm = () =>
+  optionalText()
+    .transform(
+      (value) => FORMS.find((form) => form.toLowerCase() === value.toLowerCase()) ?? value,
+    )
+    .pipe(z.enum(['', ...FORMS], { error: 'Choose a Form from the list.' }));
+
 export const status = z.enum(['active', 'inactive'], { error: 'Choose active or inactive.' });
