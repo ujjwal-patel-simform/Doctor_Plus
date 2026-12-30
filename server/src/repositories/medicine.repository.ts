@@ -4,6 +4,7 @@ import {
   isSaved,
   type Entity,
   type Refusing,
+  type Repository,
 } from './repository.js';
 import type { Store } from './json-store.js';
 
@@ -30,6 +31,9 @@ export interface Medicine {
   deleted: boolean;
   /** The id of the User who added it. */
   addedById: string;
+  /** When and by whom (an id) it was last changed. One never changed has neither. */
+  lastUpdatedAt?: string;
+  lastUpdatedById?: string;
 }
 
 /** Every Medicine category and Medicine, deleted ones included. */
@@ -38,13 +42,29 @@ export interface MedicineList {
   medicines: Entity<Medicine>[];
 }
 
-/** A Medicine to add, and its category: one already stored, or one to create. */
+/** A Medicine category: one already stored, or one to create. */
+type CategoryToUse = Entity<MedicineCategory> | MedicineCategory;
+
+/** The changes to a Medicine, and the category it is to be under. */
+export interface MedicineChange {
+  category: CategoryToUse;
+  medicine: Partial<Omit<Medicine, 'categoryId'>>;
+}
+
+/** A Medicine to add, and its category. */
 export interface NewRecords {
-  category: Entity<MedicineCategory> | MedicineCategory;
+  category: CategoryToUse;
   medicine: Omit<Medicine, 'categoryId'>;
 }
 
 type Tables = 'medicineCategories' | 'medicines';
+
+/** The category as stored, adding it if it is new. Call it in a transaction. */
+const findOrAddCategory = async (
+  categories: Repository<MedicineCategory>,
+  category: CategoryToUse,
+): Promise<Entity<MedicineCategory>> =>
+  'id' in category ? category : categories.add(category);
 
 export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) => ({
   /** Both tables, read together. */
@@ -67,9 +87,30 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
         medicines: await medicines.list(),
       });
       if (!isSaved<NewRecords>(result)) return result;
-      const category =
-        'id' in result.category ? result.category : await categories.add(result.category);
+      const category = await findOrAddCategory(categories, result.category);
       const medicine = await medicines.add({ ...result.medicine, categoryId: category.id });
+      return { category, medicine };
+    }),
+  /**
+   * Changes a Medicine, deleted or not, adding its category if it is new, in one
+   * save with reading what is there. `change` returns both, or a refusal, which
+   * is passed back and saves nothing. Undefined when there is no such Medicine.
+   */
+  change: <Refusal extends string>(
+    id: string,
+    change: (medicine: Entity<Medicine>, list: MedicineList) => MedicineChange | Refusal,
+  ) =>
+    store.transaction(async (tx) => {
+      const categories = tx.repository<MedicineCategory>('medicineCategories');
+      const medicines = tx.repository<Medicine>('medicines');
+      const list = { categories: await categories.list(), medicines: await medicines.list() };
+      const current = list.medicines.find((other) => other.id === id);
+      if (!current) return undefined;
+      const result = change(current, list);
+      if (!isSaved<MedicineChange>(result)) return result;
+      const category = await findOrAddCategory(categories, result.category);
+      const changes = { ...result.medicine, categoryId: category.id };
+      const medicine = (await medicines.update(id, changes))!;
       return { category, medicine };
     }),
   /**

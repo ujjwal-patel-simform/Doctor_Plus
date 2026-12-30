@@ -3,7 +3,7 @@
   <!-- Not before the list is read: a Medicine added then would look like the whole list. -->
   @if (mayAdd() && list()) {
   <div class="page-actions">
-    <button data-add type="button" class="btn" (click)="add()">Add medicine</button>
+    <button data-add type="button" class="btn" (click)="openMedicineForm('new')">Add medicine</button>
     <button data-add-category type="button" class="btn" (click)="openCategoryForm('new')">
       Add category
     </button>
@@ -11,12 +11,15 @@
   }
 </header>
 <p class="done" role="status">{{ done() }}</p>
-@if (adding()) {
+@if (medicineTarget(); as open) {
 <app-medicine-form
+  [target]="open === 'new' ? null : open"
   [categories]="suggestions().categories"
   [forms]="suggestions().forms"
   [drugClasses]="suggestions().drugClasses"
-  (added)="added($event)"
+  (added)="medicineSaved($event, 'added')"
+  (saved)="medicineSaved($event, 'saved')"
+  (stale)="load()"
   (closed)="close()"
 />
 } @if (categoryTarget(); as open) {
@@ -38,6 +41,7 @@
     <h2 [id]="'category-name-' + category.id">
       <button
         type="button"
+        [attr.data-toggle]="category.id"
         [attr.aria-expanded]="isOpen(category.id)"
         [attr.aria-controls]="'category-' + category.id"
         (click)="toggle(category.id)"
@@ -63,7 +67,7 @@
     </button>
     }
   </div>
-  <div [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
+  <div class="panel" [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
     @if (category.medicines.length) {
     <table [attr.aria-labelledby]="'category-name-' + category.id">
       <thead>
@@ -73,6 +77,9 @@
           <th scope="col">Form</th>
           <th scope="col">Drug class</th>
           <th scope="col">Status</th>
+          @if (mayEdit()) {
+          <th scope="col">Actions</th>
+          }
         </tr>
       </thead>
       <tbody>
@@ -83,6 +90,21 @@
           <td data-label="Form">{{ medicine.form }}</td>
           <td data-label="Drug class">{{ medicine.drugClass }}</td>
           <td data-label="Status">{{ medicine.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
+          @if (mayEdit()) {
+          <td>
+            <button
+              type="button"
+              class="btn"
+              [attr.data-edit]="medicine.id"
+              [attr.aria-label]="
+                'Edit ' + medicine.name + (medicine.strength ? ' ' + medicine.strength : '')
+              "
+              (click)="openMedicineForm({ medicine, category: category.name })"
+            >
+              Edit
+            </button>
+          </td>
+          }
         </tr>
         }
       </tbody>

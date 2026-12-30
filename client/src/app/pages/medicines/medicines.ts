@@ -13,10 +13,11 @@ import {
   Medicine,
   MedicineCategory,
   MedicineList,
+  SavedMedicine,
 } from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
 import { CategoryForm } from './category-form';
-import { MedicineForm } from './medicine-form';
+import { EditTarget, MedicineForm } from './medicine-form';
 
 const byText = (a: string, b: string) => a.localeCompare(b);
 
@@ -62,7 +63,7 @@ export class Medicines {
           .sort(byNameThenStrength),
       }));
   });
-  /** What the add popup suggests. */
+  /** What the medicine popup suggests. */
   protected readonly suggestions = computed(() => {
     const medicines = this.list()?.medicines ?? [];
     return {
@@ -75,8 +76,11 @@ export class Medicines {
   private readonly opened = signal<ReadonlySet<string>>(new Set());
   protected readonly mayAdd = computed(() => this.may('add'));
   protected readonly mayEdit = computed(() => this.may('edit'));
-  /** Whether the add-medicine popup is open. */
-  protected readonly adding = signal(false);
+  /**
+   * What the medicine popup is for: a new Medicine, or the one being edited.
+   * Null while it is closed.
+   */
+  protected readonly medicineTarget = signal<EditTarget | 'new' | null>(null);
   /** What the category popup is for. Null while it is closed. */
   protected readonly categoryTarget = signal<MedicineCategory | 'new' | null>(null);
   /** What was just done. */
@@ -107,18 +111,22 @@ export class Medicines {
     });
   }
 
-  protected add(): void {
+  /** Adds a Medicine, or edits the one given. */
+  protected openMedicineForm(target: EditTarget | 'new'): void {
     this.done.set(null);
-    this.adding.set(true);
+    this.medicineTarget.set(target);
   }
 
-  protected added({ medicine, category }: { medicine: Medicine; category: MedicineCategory }) {
+  protected medicineSaved(
+    { medicine, category }: SavedMedicine,
+    what: 'added' | 'saved',
+  ): void {
     this.keep(category);
     this.list.update((list) => ({
       categories: list?.categories ?? [],
-      medicines: [...(list?.medicines ?? []), medicine],
+      medicines: [...(list?.medicines ?? []).filter((m) => m.id !== medicine.id), medicine],
     }));
-    this.done.set(`${medicine.name} was added.`);
+    this.done.set(`${medicine.name} was ${what}.`);
   }
 
   /** Adds a category, or renames the one given. */
@@ -142,8 +150,18 @@ export class Medicines {
 
   /** Closes the popup, and gives the focus back to the button that opened it. */
   protected close(): void {
-    this.adding.set(false);
-    this.focus('[data-add]');
+    const target = this.medicineTarget();
+    this.medicineTarget.set(null);
+    if (!target || target === 'new') return this.focus('[data-add]');
+    const { id, categoryId } = target.medicine;
+    const now = this.list()?.medicines.find((medicine) => medicine.id === id);
+    // The button may be in a closed category, or gone. Then its category takes the focus.
+    this.focus(
+      `.panel:not([hidden]) [data-edit="${id}"]`,
+      `[data-toggle="${now?.categoryId}"]`,
+      `[data-toggle="${categoryId}"]`,
+      '[data-add]',
+    );
   }
 
   protected closeCategory(): void {

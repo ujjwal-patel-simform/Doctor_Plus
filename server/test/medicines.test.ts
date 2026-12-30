@@ -361,3 +361,179 @@ describe('Medicine categories', () => {
     expect([added.status, renamed.status]).toEqual([adding, renaming]);
   });
 });
+
+describe('Editing a Medicine', () => {
+  /** A Doctor with Crocin added, and the address to edit it at. */
+  async function withCrocin() {
+    const agent = await doctor();
+    const { category, medicine } = (await agent.post(URL).send(CROCIN)).body;
+    return { agent, category, medicine, url: `${URL}/${medicine.id}` };
+  }
+
+  it('changes every detail, moving it to a new category', async () => {
+    const { agent, category, medicine, url } = await withCrocin();
+
+    const edited = await agent.put(url).send({
+      name: ' Dolo ',
+      category: ' Fever ',
+      strength: '650 mg',
+      form: 'Syrup',
+      drugClass: 'Antipyretic',
+      status: 'inactive',
+    });
+
+    const fever = { id: expect.any(String), name: 'Fever', deleted: false };
+    expect(edited.status).toBe(200);
+    expect(edited.body).toEqual({
+      category: fever,
+      medicine: {
+        ...medicine,
+        name: 'Dolo',
+        categoryId: edited.body.category.id,
+        strength: '650 mg',
+        form: 'Syrup',
+        drugClass: 'Antipyretic',
+        status: 'inactive',
+      },
+    });
+    expect((await agent.get(URL)).body).toEqual({
+      categories: [category, edited.body.category],
+      medicines: [edited.body.medicine],
+    });
+  });
+
+  it('can move it to a category already there, and make it Active again', async () => {
+    const { agent, url } = await withCrocin();
+    const fever = (await agent.post(CATEGORIES).send({ name: 'Fever' })).body;
+    await agent.put(url).send({ ...CROCIN, status: 'inactive' });
+
+    const edited = await agent.put(url).send({ ...CROCIN, category: 'FEVER', status: 'active' });
+
+    expect(edited.body.category).toEqual(fever);
+    expect(edited.body.medicine).toMatchObject({ categoryId: fever.id, status: 'active' });
+    expect((await agent.get(URL)).body.categories).toHaveLength(2);
+  });
+
+  it('does not change the status when none is sent', async () => {
+    const { agent, url } = await withCrocin();
+    await agent.put(url).send({ ...CROCIN, status: 'inactive' });
+
+    const edited = await agent.put(url).send(CROCIN);
+
+    expect(edited.status).toBe(200);
+    expect(edited.body.medicine.status).toBe('inactive');
+  });
+
+  it('keeps its category, though renamed, when none is sent', async () => {
+    const { agent, category, url } = await withCrocin();
+    await agent.put(`${CATEGORIES}/${category.id}`).send({ name: 'Aches' });
+
+    const edited = await agent.put(url).send({ ...CROCIN, category: undefined });
+
+    expect(edited.body.category).toEqual({ ...category, name: 'Aches' });
+    expect((await agent.get(URL)).body.categories).toHaveLength(1);
+  });
+
+  it('can change the capitals of its own name, Form and Drug class', async () => {
+    const { agent, url } = await withCrocin();
+    const changes = { name: 'CROCIN', form: 'TABLET', drugClass: 'analgesic' };
+
+    const edited = await agent.put(url).send({ ...CROCIN, ...changes });
+
+    expect(edited.body.medicine).toMatchObject(changes);
+  });
+
+  it('takes the stored spelling of another Form and Drug class', async () => {
+    const { agent, url } = await withCrocin();
+    await agent.post(URL).send({ name: 'ORS', category: 'Fluids', form: 'Powder' });
+
+    const edited = await agent.put(url).send({ ...CROCIN, form: 'POWDER' });
+
+    expect(edited.body.medicine.form).toBe('Powder');
+  });
+
+  it.each([
+    ['the same details', {}],
+    ['other capitals and spaces', { name: ' CROCIN ', strength: '500   MG', form: 'tablet' }],
+  ])('cannot take those of another Medicine, with %s', async (_, changes) => {
+    const { agent } = await withCrocin();
+    const other = await agent.post(URL).send({ ...CROCIN, name: 'Dolo' });
+    const before = (await agent.get(URL)).body;
+
+    const response = await agent
+      .put(`${URL}/${other.body.medicine.id}`)
+      .send({ ...CROCIN, category: 'Fever', ...changes });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: { code: 'medicine_exists', message: 'Medicine already exists.' },
+    });
+    // Nothing is saved, and no category is made.
+    expect((await agent.get(URL)).body).toEqual(before);
+  });
+
+  it.each([
+    ['name', '  ', 'Enter a name.'],
+    ['category', '  ', 'Enter a category.'],
+    ['strength', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['status', 'gone', 'Choose active or inactive.'],
+  ])('is refused for an unusable %s', async (field, value, message) => {
+    const { agent, url } = await withCrocin();
+
+    const response = await agent.put(url).send({ ...CROCIN, [field]: value });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toEqual([{ field: `body.${field}`, message }]);
+  });
+
+  it('is refused when there is no such Medicine', async () => {
+    const agent = await doctor();
+
+    const response = await agent.put(`${URL}/none`).send(CROCIN);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: { code: 'not_found', message: 'That medicine was not found.' },
+    });
+    expect((await agent.get(URL)).body).toEqual({ categories: [], medicines: [] });
+  });
+
+  it('records who last changed it, and when', async () => {
+    const dir = await tempDir();
+    const agent = await signedIn(await appOn(dir));
+    const userId = (await agent.get('/api/session')).body.id;
+    const { medicine } = (await agent.post(URL).send(CROCIN)).body;
+
+    await agent.put(`${URL}/${medicine.id}`).send(CROCIN);
+
+    const stored = JSON.parse(await readFile(join(dir, 'medicines.json'), 'utf8'));
+    expect(stored).toEqual([
+      expect.objectContaining({
+        addedById: userId,
+        lastUpdatedById: userId,
+        lastUpdatedAt: expect.any(String),
+      }),
+    ]);
+  });
+
+  it('needs a session', async () => {
+    const response = await request(await appOn(await tempDir())).put(`${URL}/any`).send(CROCIN);
+
+    expect(response.status).toBe(401);
+  });
+
+  it.each([
+    [['view', 'add'], 403],
+    [['view', 'edit'], 200],
+  ])('follows the Edit right: %s answers %s, new category and all', async (actions, status) => {
+    const app = await appOn(await tempDir());
+    const { medicine } = (await (await signedIn(app)).post(URL).send(CROCIN)).body;
+    const manager = await managerWith(app, actions);
+
+    const response = await manager
+      .put(`${URL}/${medicine.id}`)
+      .send({ ...CROCIN, category: 'Fever' });
+
+    expect(response.status).toBe(status);
+  });
+});

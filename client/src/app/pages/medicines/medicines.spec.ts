@@ -498,4 +498,139 @@ describe('Medicine master page', () => {
 
     await app.shows(() => expect(document.activeElement).toBe(app.button('Add category')));
   });
+
+  /** Opens the category, and the popup editing the Medicine in it. */
+  const openEdit = async (app: Page, name: string, of = 'Crocin 500 mg') => {
+    await openCategory(app, name);
+    app.labelled(`Edit ${of}`)!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
+  };
+  const CROCIN = LIST.medicines[0]!;
+  const URL = '/api/medicines/Crocin%20500%20mg';
+  const EDITOR: Action[] = ['view', 'edit'];
+
+  it('offers Edit only with the Edit right', async () => {
+    const app = await open('/medicine-master', ['view', 'add']);
+
+    await openCategory(app, 'Pain Killer');
+
+    expect(app.labelled('Edit Crocin 500 mg')).toBeUndefined();
+    expect(app.all('th').map((th) => th.textContent!.trim())).not.toContain('Actions');
+  });
+
+  it('opens the popup with the present details', async () => {
+    const app = await open('/medicine-master', EDITOR);
+
+    await openEdit(app, 'Pain Killer', 'Crocin 50 mg');
+
+    expect(app.text('dialog h2')).toBe('Edit medicine');
+    expect(
+      ['Name', 'Category', 'Strength', 'Form', 'Drug class', 'Status'].map(
+        (label) => app.field(label).value,
+      ),
+    ).toEqual(['Crocin', 'Pain Killer', '50 mg', 'Syrup', 'Analgesic', 'inactive']);
+    expect(app.suggestions('Category')).toEqual(['antibiotics', 'Pain Killer']);
+  });
+
+  it('saves the changes, moving the Medicine, and says so', async () => {
+    const app = await open('/medicine-master', EDITOR);
+    await openEdit(app, 'Pain Killer');
+    app.type('Category', 'antibiotics');
+    app.type('Strength', '650 mg');
+
+    app.save();
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.url).toBe(URL);
+    expect(request.request.body).toEqual({
+      name: 'Crocin',
+      category: 'antibiotics',
+      strength: '650 mg',
+      form: 'Tablet',
+      drugClass: 'Analgesic',
+      status: 'active',
+    });
+    request.flush({
+      category: category('antibiotics'),
+      medicine: { ...CROCIN, categoryId: 'antibiotics', strength: '650 mg' },
+    });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.categories()).toEqual(['antibiotics 2 medicines', 'Pain Killer 2 medicines']);
+      expect(app.text('[role="status"].done')).toBe('Crocin was saved.');
+    });
+    // The category it went to is closed, so the focus goes to that.
+    await app.shows(() => expect(document.activeElement).toBe(app.toggle('antibiotics')));
+  });
+
+  it('puts a changed Medicine in its new place, with its button focused', async () => {
+    const app = await open('/medicine-master', EDITOR);
+    await openEdit(app, 'Pain Killer');
+    app.type('Name', 'Anacin');
+
+    app.save();
+    const request = await app.sent();
+    // Not changed, so not sent: it may have been renamed by now.
+    expect(request.request.body).not.toHaveProperty('category');
+    request.flush({
+      category: category('Pain Killer'),
+      medicine: { ...CROCIN, name: 'Anacin' },
+    });
+
+    await app.shows(() =>
+      expect(app.rows().map((row) => row[0])).toEqual(['Anacin', 'brufen', 'Crocin']),
+    );
+    await app.shows(() =>
+      expect(document.activeElement).toBe(app.labelled('Edit Anacin 500 mg')),
+    );
+  });
+
+  it('gives the focus back to Edit when closed without saving', async () => {
+    const app = await open('/medicine-master', EDITOR);
+    await openEdit(app, 'Pain Killer');
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() =>
+      expect(document.activeElement).toBe(app.labelled('Edit Crocin 500 mg')),
+    );
+  });
+
+  it.each([
+    [409, { code: 'medicine_exists', message: 'Medicine already exists.' }],
+    [404, { code: 'not_found', message: 'That medicine was not found.' }],
+  ])('reads a stale list again on a %s refusal, keeping what was typed', async (status, error) => {
+    const app = await open('/medicine-master', EDITOR);
+    await openEdit(app, 'Pain Killer');
+    app.type('Name', 'Dolo');
+
+    app.save();
+    (await app.sent()).flush({ error }, { status, statusText: 'Refused' });
+    // Someone else has renamed the category meanwhile.
+    const renamed = { ...category('Pain Killer'), name: 'Aches' };
+    expect(app.reads({ ...LIST, categories: [renamed, category('antibiotics')] })).toBe(1);
+
+    await app.shows(() => {
+      expect(app.categories()[0]).toBe('Aches 3 medicines');
+      expect(app.text('dialog [role="alert"]')).toBe(error.message);
+    });
+    expect(app.field('Name').value).toBe('Dolo');
+    expect(app.field('Category').value).toBe('Pain Killer');
+  });
+
+  it('keeps the focus on the page when the Medicine being edited is gone', async () => {
+    const app = await open('/medicine-master', EDITOR);
+    await openEdit(app, 'Pain Killer');
+
+    app.save();
+    const error = { code: 'not_found', message: 'That medicine was not found.' };
+    (await app.sent()).flush({ error }, { status: 404, statusText: 'Not Found' });
+    app.reads({ ...LIST, medicines: LIST.medicines.slice(1) });
+    await app.shows(() => expect(app.categories()[1]).toBe('Pain Killer 2 medicines'));
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(document.activeElement).toBe(app.toggle('Pain Killer')));
+  });
 });

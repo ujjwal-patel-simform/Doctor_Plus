@@ -1,5 +1,6 @@
 import type { RequestHandler, Response } from 'express';
 import type {
+  EditMedicineInput,
   NewCategoryInput,
   NewMedicineInput,
   RenameCategoryInput,
@@ -9,7 +10,8 @@ import type { MedicineService } from '../services/medicine.service.js';
 const REFUSALS = {
   medicine_exists: 'Medicine already exists.',
   category_exists: 'Category already exists.',
-  not_found: 'That category was not found.',
+  category_not_found: 'That category was not found.',
+  medicine_not_found: 'That medicine was not found.',
 };
 
 /** Answers with what was saved, or with why nothing was. */
@@ -18,9 +20,9 @@ function send(res: Response, saved: object | keyof typeof REFUSALS, status = 200
     res.status(status).json(saved);
     return;
   }
-  res
-    .status(saved === 'not_found' ? 404 : 409)
-    .json({ error: { code: saved, message: REFUSALS[saved] } });
+  const missing = saved === 'category_not_found' || saved === 'medicine_not_found';
+  const code = missing ? 'not_found' : saved;
+  res.status(missing ? 404 : 409).json({ error: { code, message: REFUSALS[saved] } });
 }
 
 export const medicineController = (service: MedicineService) => {
@@ -32,6 +34,12 @@ export const medicineController = (service: MedicineService) => {
     const { body } = res.locals['input'] as NewMedicineInput;
     const { id } = res.locals['user'] as { id: string };
     send(res, await service.add(body, id), 201);
+  };
+
+  const edit: RequestHandler = async (_req, res) => {
+    const { params, body } = res.locals['input'] as EditMedicineInput;
+    const { id } = res.locals['user'] as { id: string };
+    send(res, await service.edit(params.medicineId, body, id));
   };
 
   const addCategory: RequestHandler = async (_req, res) => {
@@ -46,7 +54,7 @@ export const medicineController = (service: MedicineService) => {
     send(res, await service.renameCategory(params.categoryId, body.name, id));
   };
 
-  return { list, add, addCategory, renameCategory };
+  return { list, add, edit, addCategory, renameCategory };
 };
 
 export type MedicineController = ReturnType<typeof medicineController>;

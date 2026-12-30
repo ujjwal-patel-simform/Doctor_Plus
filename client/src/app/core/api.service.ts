@@ -130,7 +130,7 @@ export interface MedicineList {
   medicines: Medicine[];
 }
 
-/** What is filled in to add a Medicine. The server checks it. */
+/** What is filled in to add or edit a Medicine. The server checks it. */
 export type NewMedicine = Pick<
   Medicine,
   'name' | 'strength' | 'form' | 'drugClass' | 'status'
@@ -138,6 +138,15 @@ export type NewMedicine = Pick<
   /** The name of a category, which is created if there is none of that name. */
   category: string;
 };
+
+/** A Medicine as saved, with its category, which may be new. */
+export interface SavedMedicine {
+  medicine: Medicine;
+  category: MedicineCategory;
+}
+
+/** As a new Medicine, but a category that was not changed is left out, and kept. */
+export type MedicineEdit = Omit<NewMedicine, 'category'> & { category?: string };
 
 export interface Health {
   status: 'ok' | 'degraded';
@@ -269,16 +278,13 @@ export class ApiService {
     return this.http.get<MedicineList>('/api/medicines');
   }
 
-  /** Answers with the Medicine and its category, which may be new. */
-  addMedicine(
-    medicine: NewMedicine,
-  ): Observable<{ medicine: Medicine; category: MedicineCategory }> {
-    const url = '/api/medicines';
-    return this.http.post<{ medicine: Medicine; category: MedicineCategory }>(
-      url,
-      medicine,
-      shownByCaller(),
-    );
+  addMedicine(medicine: NewMedicine): Observable<SavedMedicine> {
+    return this.http.post<SavedMedicine>('/api/medicines', medicine, shownByCaller());
+  }
+
+  editMedicine(id: string, medicine: MedicineEdit): Observable<SavedMedicine> {
+    const url = `/api/medicines/${encodeURIComponent(id)}`;
+    return this.http.put<SavedMedicine>(url, medicine, shownByCaller());
   }
 
   /** The new category has no Medicines. */

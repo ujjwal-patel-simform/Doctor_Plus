@@ -10,7 +10,13 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { ApiService, Medicine, MedicineCategory, NewMedicine } from '../../core/api.service';
+import {
+  ApiService,
+  Medicine,
+  MedicineEdit,
+  NewMedicine,
+  SavedMedicine,
+} from '../../core/api.service';
 import { codeOf, messageFor, errorsByField } from '../../core/error.interceptor';
 
 /** What is wrong with each field, and with the form as a whole. */
@@ -21,19 +27,36 @@ function errorsIn(error: HttpErrorResponse): Errors {
   return errorsByField(error, 'whole');
 }
 
-/** The popup that adds a Medicine. */
+/** The Medicine to edit, with the name of its category when the popup was opened. */
+export interface EditTarget {
+  medicine: Medicine;
+  category: string;
+}
+
+/** What to send for an edit: the category only if it was changed. */
+function changesTo(target: EditTarget, filled: NewMedicine): MedicineEdit {
+  const { category, ...details } = filled;
+  return category === target.category ? details : filled;
+}
+
+/** The popup that adds a Medicine, or edits one. */
 @Component({
   selector: 'app-medicine-form',
   templateUrl: './medicine-form.html',
   styleUrl: './medicine-form.scss',
 })
 export class MedicineForm {
+  /** What to edit, or null to add one. */
+  readonly target = input.required<EditTarget | null>();
   /** This and the two below are those already used, to suggest. */
   readonly categories = input.required<string[]>();
   readonly forms = input.required<string[]>();
   readonly drugClasses = input.required<string[]>();
 
-  readonly added = output<{ medicine: Medicine; category: MedicineCategory }>();
+  readonly added = output<SavedMedicine>();
+  readonly saved = output<SavedMedicine>();
+  /** What the list shows is out of date. */
+  readonly stale = output<void>();
   readonly closed = output<void>();
 
   private readonly api = inject(ApiService);
@@ -61,12 +84,22 @@ export class MedicineForm {
     this.saving.set(true);
     this.errors.set({});
     const fields = Object.fromEntries(new FormData(event.target as HTMLFormElement));
-    this.api.addMedicine(fields as unknown as NewMedicine).subscribe({
-      next: (added) => {
-        this.added.emit(added);
+    const medicine = fields as unknown as NewMedicine;
+    const target = this.target();
+    const request = target
+      ? this.api.editMedicine(target.medicine.id, changesTo(target, medicine))
+      : this.api.addMedicine(medicine);
+    request.subscribe({
+      next: (result) => {
+        (target ? this.saved : this.added).emit(result);
         this.closed.emit();
       },
-      error: (error: HttpErrorResponse) => this.refuse(errorsIn(error)),
+      error: (error: HttpErrorResponse) => {
+        // The Medicine may be gone, or one with these details not yet shown.
+        const code = codeOf(error);
+        if (code === 'not_found' || code === 'medicine_exists') this.stale.emit();
+        this.refuse(errorsIn(error));
+      },
     });
   }
 

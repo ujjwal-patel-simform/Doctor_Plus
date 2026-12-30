@@ -14,6 +14,15 @@ const newMedicine = z.strictObject({
   status: status.default('active'),
 });
 
+/**
+ * The category and status may be left out here, and are then kept. So an Inactive
+ * Medicine is not made Active unasked, nor an old category name brought back.
+ */
+const medicineDetails = newMedicine.extend({
+  category: newMedicine.shape.category.optional(),
+  status: status.optional(),
+});
+const medicineParams = z.strictObject({ medicineId: z.string().max(100) });
 const categoryName = z.strictObject({ name: requiredText('Enter a name.') });
 const categoryParams = z.strictObject({ categoryId: z.string().max(100) });
 
@@ -27,6 +36,11 @@ export interface RenameCategoryInput extends NewCategoryInput {
 
 export interface NewMedicineInput {
   body: z.infer<typeof newMedicine>;
+}
+
+export interface EditMedicineInput {
+  params: z.infer<typeof medicineParams>;
+  body: z.infer<typeof medicineDetails>;
 }
 
 export function medicineRoutes(controller: MedicineController): Router {
@@ -49,6 +63,12 @@ export function medicineRoutes(controller: MedicineController): Router {
     requireRight('edit', 'medicine-master'),
     validate({ params: categoryParams, body: categoryName }),
     controller.renameCategory,
+  );
+  router.put(
+    '/:medicineId',
+    requireRight('edit', 'medicine-master'),
+    validate({ params: medicineParams, body: medicineDetails }),
+    controller.edit,
   );
   return router;
 }
