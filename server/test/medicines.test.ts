@@ -1,0 +1,212 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Express } from 'express';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { tempDir } from './temp-dir.js';
+import { appOn, PASSWORD } from './test-app.js';
+
+const URL = '/api/medicines';
+const CROCIN = {
+  name: 'Crocin',
+  category: 'Pain Killer',
+  strength: '500 mg',
+  form: 'Tablet',
+  drugClass: 'Analgesic',
+};
+
+async function signedIn(app: Express, username = 'meera') {
+  const agent = request.agent(app);
+  await agent.post('/api/session').send({ username, password: PASSWORD });
+  return agent;
+}
+
+const doctor = async () => signedIn(await appOn(await tempDir()));
+
+describe('Medicines', () => {
+  it('start as an empty list', async () => {
+    const response = await (await doctor()).get(URL);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ categories: [], medicines: [] });
+  });
+
+  it('are added as Active with their new category, and listed', async () => {
+    const agent = await doctor();
+
+    const added = await agent.post(URL).send(CROCIN);
+
+    const { category: name, ...details } = CROCIN;
+    const category = { id: expect.any(String), name, deleted: false };
+    const medicine = {
+      id: expect.any(String),
+      ...details,
+      categoryId: added.body.category.id,
+      status: 'active',
+      deleted: false,
+    };
+    expect(added.status).toBe(201);
+    expect(added.body).toEqual({ medicine, category });
+    expect((await agent.get(URL)).body).toEqual({
+      categories: [added.body.category],
+      medicines: [added.body.medicine],
+    });
+  });
+
+  it.each([
+    ['name', 'a missing', undefined, 'Enter a name.'],
+    ['name', 'a blank', '   ', 'Enter a name.'],
+    ['category', 'a missing', undefined, 'Enter a category.'],
+    ['category', 'a blank', '   ', 'Enter a category.'],
+    ['name', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['category', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['strength', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['form', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['drugClass', 'a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+    ['status', 'an unknown', 'gone', 'Choose active or inactive.'],
+  ])('are refused for %s: %s one', async (field, _kind, value, message) => {
+    const agent = await doctor();
+
+    const response = await agent.post(URL).send({ ...CROCIN, [field]: value });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toEqual([{ field: `body.${field}`, message }]);
+    expect((await agent.get(URL)).body).toEqual({ categories: [], medicines: [] });
+  });
+
+  it('need only a name and a category', async () => {
+    const added = await (await doctor()).post(URL).send({ name: 'ORS', category: 'Fluids' });
+
+    expect(added.body.medicine).toMatchObject({
+      strength: '',
+      form: '',
+      drugClass: '',
+      status: 'active',
+    });
+  });
+
+  it('are stored trimmed, with runs of spaces made one', async () => {
+    const added = await (await doctor()).post(URL).send({
+      name: ' Crocin \t Advance ',
+      category: '  Pain   Killer ',
+      strength: ' 500   mg ',
+      form: ' Film   tablet ',
+      drugClass: '  Non   opioid ',
+    });
+
+    expect(added.body.category.name).toBe('Pain Killer');
+    expect(added.body.medicine).toMatchObject({
+      name: 'Crocin Advance',
+      strength: '500 mg',
+      form: 'Film tablet',
+      drugClass: 'Non opioid',
+    });
+  });
+
+  it('take the stored spelling of a category, Form and Drug class', async () => {
+    const agent = await doctor();
+    const first = await agent.post(URL).send(CROCIN);
+
+    const added = await agent.post(URL).send({
+      name: 'Dolo',
+      category: ' PAIN   killer',
+      form: 'TABLET',
+      drugClass: ' analgesic ',
+    });
+
+    expect(added.body.category).toEqual(first.body.category);
+    expect(added.body.medicine).toMatchObject({ form: 'Tablet', drugClass: 'Analgesic' });
+    expect((await agent.get(URL)).body.categories).toHaveLength(1);
+  });
+
+  it.each([
+    ['the same details', {}],
+    ['other capitals', { name: 'CROCIN', strength: '500 MG', form: 'tablet' }],
+    ['more spaces', { name: ' Crocin ', strength: '500   mg' }],
+    ['another category and Drug class', { category: 'Fever', drugClass: '' }],
+  ])('cannot be added twice, with %s', async (_, changes) => {
+    const agent = await doctor();
+    await agent.post(URL).send({ ...CROCIN, status: 'inactive' });
+
+    const response = await agent.post(URL).send({ ...CROCIN, ...changes });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      error: { code: 'medicine_exists', message: 'Medicine already exists.' },
+    });
+    const list = (await agent.get(URL)).body;
+    expect(list.medicines).toHaveLength(1);
+    expect(list.categories).toHaveLength(1);
+  });
+
+  it.each([
+    ['another Strength', { strength: '650 mg' }],
+    ['no Strength', { strength: '' }],
+    ['another Form', { form: 'Syrup' }],
+    ['no Form', { form: '' }],
+  ])('can share a name with %s', async (_, changes) => {
+    const agent = await doctor();
+    await agent.post(URL).send(CROCIN);
+
+    const response = await agent.post(URL).send({ ...CROCIN, ...changes });
+
+    expect(response.status).toBe(201);
+  });
+
+  it('cannot both be added by two quick requests', async () => {
+    const agent = await doctor();
+
+    const responses = await Promise.all([
+      agent.post(URL).send(CROCIN),
+      agent.post(URL).send({ ...CROCIN, category: 'Fever' }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    const list = (await agent.get(URL)).body;
+    expect(list.medicines).toHaveLength(1);
+    expect(list.categories).toHaveLength(1);
+  });
+
+  it('record who added them, and survive a restart', async () => {
+    const dir = await tempDir();
+    const agent = await signedIn(await appOn(dir));
+    const { id } = (await agent.get('/api/session')).body;
+    await agent.post(URL).send(CROCIN);
+    const before = (await agent.get(URL)).body;
+
+    const restarted = await signedIn(await appOn(dir));
+
+    for (const table of ['medicineCategories', 'medicines']) {
+      const stored = JSON.parse(await readFile(join(dir, `${table}.json`), 'utf8'));
+      expect(stored).toEqual([expect.objectContaining({ addedById: id })]);
+    }
+    expect((await restarted.get(URL)).body).toEqual(before);
+  });
+
+  it.each(['get', 'post'] as const)('need a session to %s', async (method) => {
+    const response = await request(await appOn(await tempDir()))[method](URL).send(CROCIN);
+
+    expect(response.status).toBe(401);
+  });
+
+  it.each(['manager', 'admin'])('are closed to %s by default', async (username) => {
+    const agent = await signedIn(await appOn(await tempDir()), username);
+
+    expect((await agent.get(URL)).status).toBe(403);
+    expect((await agent.post(URL).send(CROCIN)).status).toBe(403);
+  });
+
+  it('can be listed but not added with View alone', async () => {
+    const app = await appOn(await tempDir());
+    const admin = await signedIn(app, 'admin');
+    const { roles } = (await admin.get('/api/roles')).body as {
+      roles: { id: string; builtIn: string }[];
+    };
+    const { id } = roles.find((role) => role.builtIn === 'manager')!;
+    await admin.put(`/api/roles/${id}/rights/medicine-master`).send({ actions: ['view'] });
+    const manager = await signedIn(app, 'manager');
+
+    expect((await manager.get(URL)).status).toBe(200);
+    expect((await manager.post(URL).send(CROCIN)).status).toBe(403);
+  });
+});

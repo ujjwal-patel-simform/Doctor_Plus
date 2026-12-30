@@ -105,6 +105,40 @@ export interface Disease {
 /** What is filled in to add or edit a Disease. The server checks it. */
 export type NewDisease = Pick<Disease, 'name' | 'category' | 'status'>;
 
+export interface MedicineCategory {
+  id: string;
+  name: string;
+  /** A deleted Medicine category is kept, and can be restored. */
+  deleted: boolean;
+}
+
+export interface Medicine {
+  id: string;
+  name: string;
+  categoryId: string;
+  /** This and the two below may be blank. */
+  strength: string;
+  form: string;
+  drugClass: string;
+  status: 'active' | 'inactive';
+  /** A deleted Medicine is kept, and can be restored. */
+  deleted: boolean;
+}
+
+export interface MedicineList {
+  categories: MedicineCategory[];
+  medicines: Medicine[];
+}
+
+/** What is filled in to add a Medicine. The server checks it. */
+export type NewMedicine = Pick<
+  Medicine,
+  'name' | 'strength' | 'form' | 'drugClass' | 'status'
+> & {
+  /** The name of a category, which is created if there is none of that name. */
+  category: string;
+};
+
 export interface Health {
   status: 'ok' | 'degraded';
   storage: 'ok' | 'error';
@@ -229,6 +263,22 @@ export class ApiService {
 
   restoreDisease(id: string): Observable<Disease> {
     return this.http.post<Disease>(`/api/diseases/${id}/restore`, {}, shownByCaller());
+  }
+
+  medicines(): Observable<MedicineList> {
+    return this.http.get<MedicineList>('/api/medicines');
+  }
+
+  /** Answers with the Medicine and its category, which may be new. */
+  addMedicine(
+    medicine: NewMedicine,
+  ): Observable<{ medicine: Medicine; category: MedicineCategory }> {
+    const url = '/api/medicines';
+    return this.http.post<{ medicine: Medicine; category: MedicineCategory }>(
+      url,
+      medicine,
+      shownByCaller(),
+    );
   }
 
   signOut(): Observable<void> {

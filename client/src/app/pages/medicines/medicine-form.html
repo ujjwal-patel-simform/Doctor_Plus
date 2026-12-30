@@ -1,0 +1,126 @@
+<!-- A click outside does nothing, so that what was typed is not lost by accident. -->
+<!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -- a dialog takes the focus -->
+<dialog
+  #dialog
+  aria-labelledby="medicine-form"
+  (keydown.escape)="$event.preventDefault(); close()"
+  (cancel)="$event.preventDefault(); close()"
+>
+  <header>
+    <h2 id="medicine-form">Add a medicine</h2>
+    <button type="button" class="btn" aria-label="Close" [disabled]="saving()" (click)="close()">
+      ✕
+    </button>
+  </header>
+  <!-- The server checks every field, so that each message is beside its field. -->
+  <form novalidate aria-labelledby="medicine-form" (submit)="save($event)">
+    <div class="fields">
+      <div class="whole">
+        <label for="medicine-name">Name</label>
+        <input
+          id="medicine-name"
+          name="name"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().name ? 'true' : null"
+          [attr.aria-describedby]="errors().name ? 'medicine-name-error' : null"
+        />
+        @if (errors().name; as message) {
+        <p id="medicine-name-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="medicine-category">Category</label>
+        <input
+          id="medicine-category"
+          name="category"
+          list="medicine-categories"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().category ? 'true' : null"
+          [attr.aria-describedby]="errors().category ? 'medicine-category-error' : null"
+        />
+        <datalist id="medicine-categories">
+          @for (value of categories(); track value) {
+          <option [value]="value"></option>
+          }
+        </datalist>
+        @if (errors().category; as message) {
+        <p id="medicine-category-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="medicine-strength">Strength</label>
+        <input
+          id="medicine-strength"
+          name="strength"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().strength ? 'true' : null"
+          [attr.aria-describedby]="errors().strength ? 'medicine-strength-error' : null"
+        />
+        @if (errors().strength; as message) {
+        <p id="medicine-strength-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="medicine-form-kind">Form</label>
+        <input
+          id="medicine-form-kind"
+          name="form"
+          list="medicine-forms"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().form ? 'true' : null"
+          [attr.aria-describedby]="errors().form ? 'medicine-form-kind-error' : null"
+        />
+        <datalist id="medicine-forms">
+          @for (value of forms(); track value) {
+          <option [value]="value"></option>
+          }
+        </datalist>
+        @if (errors().form; as message) {
+        <p id="medicine-form-kind-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="medicine-drug-class">Drug class</label>
+        <input
+          id="medicine-drug-class"
+          name="drugClass"
+          list="medicine-drug-classes"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().drugClass ? 'true' : null"
+          [attr.aria-describedby]="errors().drugClass ? 'medicine-drug-class-error' : null"
+        />
+        <datalist id="medicine-drug-classes">
+          @for (value of drugClasses(); track value) {
+          <option [value]="value"></option>
+          }
+        </datalist>
+        @if (errors().drugClass; as message) {
+        <p id="medicine-drug-class-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label for="medicine-status">Status</label>
+        <select
+          id="medicine-status"
+          name="status"
+          [attr.aria-invalid]="errors().status ? 'true' : null"
+          [attr.aria-describedby]="errors().status ? 'medicine-status-error' : null"
+        >
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+        @if (errors().status; as message) {
+        <p id="medicine-status-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      @if (errors().whole; as message) {
+      <p class="error whole" role="alert">{{ message }}</p>
+      }
+    </div>
+    <!-- Outside the part that scrolls, so that these are always in view. -->
+    <div class="actions">
+      <button type="submit" class="btn save" [disabled]="saving()">Save medicine</button>
+      <button type="button" class="btn" [disabled]="saving()" (click)="close()">Cancel</button>
+    </div>
+  </form>
+</dialog>

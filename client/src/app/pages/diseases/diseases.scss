@@ -1,47 +1,13 @@
 @use '../../../styles/form';
-@use '../../../styles/tokens' as t;
+@use '../../../styles/list';
 
 @include form.fields;
-
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.done:not(:empty) {
-  margin-bottom: 8px;
-  color: var(--ok);
-  font-weight: 600;
-}
+@include list.page;
+@include list.table;
 
 .search {
   max-width: 30rem;
   margin: 14px 0;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 15px;
-}
-
-th,
-td {
-  padding: 10px 12px 10px 0;
-  border-bottom: 1px solid var(--line);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-thead th {
-  border-bottom-width: 2px;
-  color: var(--mut);
-  font-size: 13px;
-  overflow-wrap: break-word;
 }
 
 .row-actions {
@@ -83,43 +49,5 @@ thead th {
 
   .btn {
     margin-inline-start: auto;
-  }
-}
-
-// On a phone each Disease becomes a block, with every value labelled.
-@media (max-width: t.$narrow) {
-  table,
-  tbody,
-  tr,
-  th,
-  td {
-    display: block;
-  }
-
-  thead {
-    display: none;
-  }
-
-  tr {
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  th,
-  td {
-    padding: 2px 0;
-    border: 0;
-  }
-
-  // The buttons have no label.
-  td[data-label] {
-    display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr);
-
-    &::before {
-      content: attr(data-label);
-      color: var(--mut);
-      font-size: 14px;
-    }
   }
 }

@@ -1,0 +1,366 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { App } from '../../app';
+import { routes } from '../../app.routes';
+import { Action } from '../../core/api.service';
+import { errorInterceptor } from '../../core/error.interceptor';
+import { sessionWith } from '../../testing/session';
+
+const category = (name: string) => ({ id: name, name, deleted: false });
+const medicine = (
+  name: string,
+  categoryId: string,
+  strength = '',
+  form = '',
+  drugClass = '',
+  status = 'active',
+) => ({
+  ...{ id: `${name} ${strength}`, name, categoryId, strength, form, drugClass, status },
+  deleted: false,
+});
+const LIST = {
+  categories: [category('Pain Killer'), category('antibiotics')],
+  medicines: [
+    medicine('Crocin', 'Pain Killer', '500 mg', 'Tablet', 'Analgesic'),
+    medicine('Crocin', 'Pain Killer', '50 mg', 'Syrup', 'Analgesic', 'inactive'),
+    medicine('brufen', 'Pain Killer', '400 mg', 'Tablet', 'NSAID'),
+    medicine('Azee', 'antibiotics'),
+  ],
+};
+
+describe('Medicine master page', () => {
+  // jsdom has the dialog element, but cannot open it as a popup.
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+  });
+
+  /** Opens the url, answering every session request with these rights. */
+  async function open(
+    url = '/medicine-master',
+    rights: Action[] = ['view', 'add'],
+    list: object | null = LIST,
+  ) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        provideHttpClient(withInterceptors([errorInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    const server = TestBed.inject(HttpTestingController);
+    void router.navigateByUrl(url);
+
+    const element = fixture.nativeElement as HTMLElement;
+    const all = <T extends Element>(selector: string) => [...element.querySelectorAll<T>(selector)];
+    /** Answers requests until the page shows what is expected. */
+    const shows = (assertion: () => void) =>
+      vi.waitFor(() => {
+        for (const request of server.match('/api/session')) {
+          request.flush(sessionWith({ 'medicine-master': rights }));
+        }
+        for (const request of server.match({ method: 'GET', url: '/api/medicines' })) {
+          if (list) request.flush(list);
+        }
+        for (const request of server.match('/api/health')) {
+          request.flush({ status: 'ok', storage: 'ok' });
+        }
+        fixture.detectChanges();
+        assertion();
+      });
+
+    const text = (selector: string) => element.querySelector(selector)?.textContent?.trim();
+    const links = () => all('app-sidebar a').map((link) => link.textContent!.trim());
+    /** The button that opens and closes each category, with its count. */
+    const toggles = () => all<HTMLButtonElement>('button[aria-expanded]');
+    const categories = () =>
+      toggles().map((toggle) => toggle.textContent!.trim().replace(/\s+/g, ' '));
+    const toggle = (name: string) => toggles().find((b) => b.textContent!.includes(name))!;
+    /** The rows that can be seen. */
+    const rows = () =>
+      all('tbody tr')
+        .filter((row) => !row.closest('[hidden]'))
+        .map((row) => [...row.children].map((cell) => cell.textContent!.trim()));
+    const button = (name: string) =>
+      all<HTMLButtonElement>('button').find((b) => b.textContent!.trim() === name);
+    const field = (label: string) =>
+      all<HTMLInputElement | HTMLSelectElement>('input, select').find((control) =>
+        control.labels![0]!.textContent!.trim().startsWith(label),
+      )!;
+    const type = (label: string, value: string) => {
+      field(label).value = value;
+      field(label).dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const suggestions = (label: string) =>
+      all(`#${field(label).getAttribute('list')} option`).map((o) => o.getAttribute('value'));
+    const openForm = async () => {
+      await shows(() => expect(button('Add medicine')).toBeDefined());
+      button('Add medicine')!.click();
+      await shows(() => expect(element.querySelector('dialog form')).not.toBeNull());
+    };
+    const save = () => button('Save medicine')!.click();
+    const sent = async () => {
+      let found: ReturnType<typeof server.match> = [];
+      await vi.waitFor(() => {
+        found = server.match((request) => request.method === 'POST');
+        expect(found).toHaveLength(1);
+      });
+      return found[0]!;
+    };
+    /** The alert the field points to. */
+    const errorOf = (label: string) => {
+      const describedBy = field(label).getAttribute('aria-describedby');
+      return describedBy
+        ? element.querySelector(`#${describedBy}[role="alert"]`)?.textContent?.trim()
+        : null;
+    };
+
+    return {
+      ...{ router, element, all, shows, text, links, categories, toggle, rows },
+      ...{ button, field, type, suggestions, openForm, save, sent, errorOf },
+    };
+  }
+
+  type Page = Awaited<ReturnType<typeof open>>;
+
+  /** Waits for the tree, and opens the category. */
+  const openCategory = async (app: Page, name: string) => {
+    await app.shows(() => expect(app.toggle(name)).toBeDefined());
+    app.toggle(name).click();
+    await app.shows(() => expect(app.toggle(name).getAttribute('aria-expanded')).toBe('true'));
+  };
+
+  it('is linked from the sidebar with View', async () => {
+    const app = await open('/');
+
+    await app.shows(() => expect(app.links()).toEqual(['System status', 'Medicine master']));
+  });
+
+  it('is not linked without View, and its address leads to System status', async () => {
+    const app = await open('/medicine-master', []);
+
+    await app.shows(() => expect(app.text('h1')).toBe('System status'));
+    expect(app.router.url).toBe('/');
+    expect(app.links()).toEqual(['System status']);
+  });
+
+  it('shows the categories closed, sorted by name, with their counts', async () => {
+    const gone = { ...medicine('Aspirin', 'antibiotics'), deleted: true };
+    const app = await open('/medicine-master', ['view'], {
+      ...LIST,
+      medicines: [...LIST.medicines, gone],
+    });
+
+    await app.shows(() =>
+      expect(app.categories()).toEqual(['antibiotics 1 medicine', 'Pain Killer 3 medicines']),
+    );
+    expect(document.title).toBe('Medicine master - Doctor+');
+    expect(app.rows()).toEqual([]);
+  });
+
+  it('opens and closes a category with a button that names what it controls', async () => {
+    const app = await open();
+
+    await openCategory(app, 'antibiotics');
+
+    const toggle = app.toggle('antibiotics');
+    // A button, so the keyboard and screen readers can work it.
+    expect(toggle.type).toBe('button');
+    const controlled = toggle.getAttribute('aria-controls')!;
+    expect(app.element.querySelector(`[id="${controlled}"]`)!.textContent).toContain('Azee');
+    expect(app.rows().map((row) => row[0])).toEqual(['Azee']);
+    toggle.click();
+    await app.shows(() => expect(app.rows()).toEqual([]));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('shows the Medicines by name, then Strength in number order', async () => {
+    const app = await open();
+
+    await openCategory(app, 'Pain Killer');
+
+    expect(app.rows()).toEqual([
+      ['brufen', '400 mg', 'Tablet', 'NSAID', 'Active'],
+      ['Crocin', '50 mg', 'Syrup', 'Analgesic', 'Inactive'],
+      ['Crocin', '500 mg', 'Tablet', 'Analgesic', 'Active'],
+    ]);
+  });
+
+  it('puts decimal and grouped Strengths in number order', async () => {
+    const strengths = ['1,000 mg', '500 mg/10 ml', '0.5 mg', '', '500 mg/5 ml', '0.25 mg'];
+    const app = await open('/medicine-master', ['view'], {
+      categories: [category('Fever')],
+      medicines: strengths.map((strength) => medicine('Dolo', 'Fever', strength)),
+    });
+
+    await openCategory(app, 'Fever');
+
+    expect(app.rows().map((row) => row[1])).toEqual([
+      '',
+      '0.25 mg',
+      '0.5 mg',
+      '500 mg/5 ml',
+      '500 mg/10 ml',
+      '1,000 mg',
+    ]);
+  });
+
+  it('says when the list is empty', async () => {
+    const app = await open('/medicine-master', ['view'], { categories: [], medicines: [] });
+
+    await app.shows(() => expect(app.element.textContent).toContain('No medicines yet.'));
+  });
+
+  it('offers Add only with the Add right', async () => {
+    const app = await open('/medicine-master', ['view']);
+
+    await app.shows(() => expect(app.categories()).toHaveLength(2));
+    expect(app.button('Add medicine')).toBeUndefined();
+  });
+
+  it('does not offer Add until the list has been read', async () => {
+    const app = await open('/medicine-master', ['view', 'add'], null);
+    await app.shows(() => expect(app.text('h1')).toBe('Medicine master'));
+
+    expect(app.button('Add medicine')).toBeUndefined();
+  });
+
+  it('asks for the details, with status Active to start', async () => {
+    const app = await open();
+
+    await app.openForm();
+
+    for (const label of ['Name', 'Category', 'Strength', 'Form', 'Drug class']) {
+      expect(app.field(label).value).toBe('');
+    }
+    expect(app.field('Status').value).toBe('active');
+  });
+
+  it('suggests the categories, Forms and Drug classes already used, each once', async () => {
+    const app = await open();
+
+    await app.openForm();
+
+    expect(app.suggestions('Category')).toEqual(['antibiotics', 'Pain Killer']);
+    expect(app.suggestions('Form')).toEqual(['Syrup', 'Tablet']);
+    expect(app.suggestions('Drug class')).toEqual(['Analgesic', 'NSAID']);
+  });
+
+  const FILLED = { Name: 'Cetzine', Category: 'Allergy', Strength: '10 mg' };
+  const fill = (app: Page) => {
+    for (const [label, value] of Object.entries(FILLED)) app.type(label, value);
+  };
+
+  it('adds a Medicine with its new category, and says so', async () => {
+    const app = await open();
+    await app.openForm();
+    fill(app);
+
+    app.save();
+    const request = await app.sent();
+
+    expect(request.request.url).toBe('/api/medicines');
+    expect(request.request.body).toEqual({
+      name: 'Cetzine',
+      category: 'Allergy',
+      strength: '10 mg',
+      form: '',
+      drugClass: '',
+      status: 'active',
+    });
+    request.flush({
+      category: category('Allergy'),
+      medicine: medicine('Cetzine', 'Allergy', '10 mg'),
+    });
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.categories()[0]).toBe('Allergy 1 medicine');
+      expect(app.text('[role="status"].done')).toBe('Cetzine was added.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add medicine')));
+  });
+
+  it('adds to a category already there without listing it twice', async () => {
+    const app = await open();
+    await app.openForm();
+    fill(app);
+
+    app.save();
+    (await app.sent()).flush({
+      category: category('antibiotics'),
+      medicine: medicine('Cetzine', 'antibiotics', '10 mg'),
+    });
+
+    await app.shows(() =>
+      expect(app.categories()).toEqual(['antibiotics 2 medicines', 'Pain Killer 3 medicines']),
+    );
+  });
+
+  it('can be closed without saving, and gives the focus back', async () => {
+    const app = await open();
+    await app.openForm();
+    fill(app);
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add medicine')));
+    expect(app.categories()).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'a Medicine already there',
+      409,
+      { code: 'medicine_exists', message: 'Medicine already exists.' },
+      'Name',
+    ],
+    [
+      'a missing category',
+      400,
+      { details: [{ field: 'body.category', message: 'Enter a category.' }] },
+      'Category',
+    ],
+    [
+      'an unusable Drug class',
+      400,
+      { details: [{ field: 'body.drugClass', message: 'Use 100 characters or fewer.' }] },
+      'Drug class',
+    ],
+  ])('says beside the field about %s, keeping what was typed', async (_, status, error, label) => {
+    const app = await open();
+    await app.openForm();
+    fill(app);
+
+    app.save();
+    (await app.sent()).flush({ error }, { status, statusText: 'Refused' });
+
+    const message = 'details' in error ? error.details[0]!.message : error.message;
+    await app.shows(() => expect(app.errorOf(label)).toBe(message));
+    for (const [typed, value] of Object.entries(FILLED)) expect(app.field(typed).value).toBe(value);
+    await app.shows(() => expect(document.activeElement).toBe(app.field(label)));
+  });
+
+  it('says in the popup about any other failure, and can be saved again', async () => {
+    const app = await open();
+    await app.openForm();
+    fill(app);
+
+    app.save();
+    (await app.sent()).error(new ProgressEvent('error'));
+
+    await app.shows(() =>
+      expect(app.text('dialog [role="alert"]')).toBe(
+        'Cannot reach the server. Check your connection.',
+      ),
+    );
+    expect(app.field('Name').value).toBe('Cetzine');
+    app.save();
+    await app.sent();
+  });
+});

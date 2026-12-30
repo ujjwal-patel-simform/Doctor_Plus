@@ -1,0 +1,64 @@
+<header>
+  <h1>Medicine master</h1>
+  <!-- Not before the list is read: a Medicine added then would look like the whole list. -->
+  @if (mayAdd() && list()) {
+  <button data-add type="button" class="btn" (click)="add()">Add medicine</button>
+  }
+</header>
+<p class="done" role="status">{{ done() }}</p>
+@if (adding()) {
+<app-medicine-form
+  [categories]="suggestions().categories"
+  [forms]="suggestions().forms"
+  [drugClasses]="suggestions().drugClasses"
+  (added)="added($event)"
+  (closed)="close()"
+/>
+}
+@if (list()) {
+@if (!tree().length) {
+<p class="muted">No medicines yet.</p>
+}
+@for (category of tree(); track category.id) {
+<section class="category">
+  <h2 [id]="'category-name-' + category.id">
+    <button
+      type="button"
+      [attr.aria-expanded]="isOpen(category.id)"
+      [attr.aria-controls]="'category-' + category.id"
+      (click)="toggle(category.id)"
+    >
+      <span>{{ category.name }}</span>
+      <span class="count">
+        {{ category.medicines.length }}
+        {{ category.medicines.length === 1 ? 'medicine' : 'medicines' }}
+      </span>
+    </button>
+  </h2>
+  <div [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
+    <table [attr.aria-labelledby]="'category-name-' + category.id">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Strength</th>
+          <th scope="col">Form</th>
+          <th scope="col">Drug class</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (medicine of category.medicines; track medicine.id) {
+        <tr>
+          <th scope="row">{{ medicine.name }}</th>
+          <td data-label="Strength">{{ medicine.strength }}</td>
+          <td data-label="Form">{{ medicine.form }}</td>
+          <td data-label="Drug class">{{ medicine.drugClass }}</td>
+          <td data-label="Status">{{ medicine.status === 'inactive' ? 'Inactive' : 'Active' }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+}
+}

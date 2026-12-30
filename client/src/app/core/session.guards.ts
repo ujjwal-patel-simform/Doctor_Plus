@@ -29,7 +29,7 @@ export const signedOut: CanActivateFn = () => {
 
 /** For a page that needs the right to view. Others are sent to System status. */
 export const mayView =
-  (area: 'users' | 'roles' | 'disease-master'): CanActivateFn =>
+  (area: keyof Session['rights']): CanActivateFn =>
   () => {
     const home = inject(Router).parseUrl('/');
     return readSession().pipe(map((session) => !!session?.rights[area].includes('view') || home));

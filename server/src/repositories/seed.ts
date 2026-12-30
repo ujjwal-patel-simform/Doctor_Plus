@@ -5,4 +5,6 @@ export const seed = {
   roles: [],
   patients: [],
   diseases: [],
+  medicineCategories: [],
+  medicines: [],
 };

@@ -1,0 +1,9 @@
+@use '../../../styles/form';
+@use '../../../styles/popup';
+
+@include form.fields;
+@include popup.popup;
+
+.whole {
+  grid-column: 1 / -1;
+}

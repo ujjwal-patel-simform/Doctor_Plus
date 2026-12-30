@@ -70,6 +70,36 @@ _Avoid_: Disabled
 A Disease removed from the list but kept so that past records still show it. It can be restored, and its name cannot be used for another Disease.
 _Avoid_: Archived, removed
 
+**Medicine**:
+A drug in the shared list that a Doctor can pick when treating a Patient. It belongs to one Medicine category, and no two Medicines have the same name, Strength and Form.
+_Avoid_: Drug
+
+**Medicine category**:
+The group a Medicine is listed under, by what it is used for, such as Pain Killer, Antibiotics or Diabetes. It may have no Medicines.
+_Avoid_: Drug class, type
+
+**Drug class**:
+The pharmacological family of a Medicine, such as NSAID. It is not its Medicine category.
+
+**Strength**:
+How much of the drug one measure of a Medicine holds, such as 500 mg.
+_Avoid_: Dose, dosage
+
+**Form**:
+The physical kind of a Medicine, such as Tablet or Syrup.
+_Avoid_: Type
+
+**Inactive Medicine**:
+A Medicine that stays in the list but can no longer be picked. Past records still show it.
+_Avoid_: Disabled
+
+**Deleted Medicine**:
+A Medicine removed from the list but kept so that past records still show it. It can be restored, and its name, Strength and Form cannot be used together for another Medicine.
+_Avoid_: Archived, removed
+
+**Deleted Medicine category**:
+A Medicine category removed from the list but kept. It can be restored. Only one with no Medicines, other than Deleted ones, can be deleted.
+
 **Consent**:
 A Patient's agreement, or a parent's or guardian's for a child, to a Clinic keeping their data, given against a particular version of the privacy notice and recorded by a staff member.
 _Avoid_: Client, customer
