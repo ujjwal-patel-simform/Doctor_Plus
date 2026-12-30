@@ -281,6 +281,17 @@ export class ApiService {
     );
   }
 
+  /** The new category has no Medicines. */
+  addMedicineCategory(name: string): Observable<MedicineCategory> {
+    const url = '/api/medicines/categories';
+    return this.http.post<MedicineCategory>(url, { name }, shownByCaller());
+  }
+
+  renameMedicineCategory(id: string, name: string): Observable<MedicineCategory> {
+    const url = `/api/medicines/categories/${encodeURIComponent(id)}`;
+    return this.http.put<MedicineCategory>(url, { name }, shownByCaller());
+  }
+
   signOut(): Observable<void> {
     return this.http.delete<void>(SESSION_URL);
   }

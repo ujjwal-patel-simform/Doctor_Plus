@@ -2,7 +2,12 @@
   <h1>Medicine master</h1>
   <!-- Not before the list is read: a Medicine added then would look like the whole list. -->
   @if (mayAdd() && list()) {
-  <button data-add type="button" class="btn" (click)="add()">Add medicine</button>
+  <div class="page-actions">
+    <button data-add type="button" class="btn" (click)="add()">Add medicine</button>
+    <button data-add-category type="button" class="btn" (click)="openCategoryForm('new')">
+      Add category
+    </button>
+  </div>
   }
 </header>
 <p class="done" role="status">{{ done() }}</p>
@@ -14,6 +19,14 @@
   (added)="added($event)"
   (closed)="close()"
 />
+} @if (categoryTarget(); as open) {
+<app-category-form
+  [category]="open === 'new' ? null : open"
+  (added)="categorySaved($event, 'added')"
+  (renamed)="categorySaved($event, 'saved')"
+  (stale)="load()"
+  (closed)="closeCategory()"
+/>
 }
 @if (list()) {
 @if (!tree().length) {
@@ -21,21 +34,37 @@
 }
 @for (category of tree(); track category.id) {
 <section class="category">
-  <h2 [id]="'category-name-' + category.id">
+  <div class="category-head">
+    <h2 [id]="'category-name-' + category.id">
+      <button
+        type="button"
+        [attr.aria-expanded]="isOpen(category.id)"
+        [attr.aria-controls]="'category-' + category.id"
+        (click)="toggle(category.id)"
+      >
+        <span class="label">
+          <span>{{ category.name }}</span>
+          <span class="count">
+            {{ category.medicines.length }}
+            {{ category.medicines.length === 1 ? 'medicine' : 'medicines' }}
+          </span>
+        </span>
+      </button>
+    </h2>
+    @if (mayEdit()) {
     <button
       type="button"
-      [attr.aria-expanded]="isOpen(category.id)"
-      [attr.aria-controls]="'category-' + category.id"
-      (click)="toggle(category.id)"
+      class="btn"
+      [attr.data-rename]="category.id"
+      [attr.aria-label]="'Rename ' + category.name"
+      (click)="openCategoryForm(category)"
     >
-      <span>{{ category.name }}</span>
-      <span class="count">
-        {{ category.medicines.length }}
-        {{ category.medicines.length === 1 ? 'medicine' : 'medicines' }}
-      </span>
+      Rename
     </button>
-  </h2>
+    }
+  </div>
   <div [id]="'category-' + category.id" [hidden]="!isOpen(category.id)">
+    @if (category.medicines.length) {
     <table [attr.aria-labelledby]="'category-name-' + category.id">
       <thead>
         <tr>
@@ -58,6 +87,9 @@
         }
       </tbody>
     </table>
+    } @else {
+    <p class="muted empty">No medicines in this category.</p>
+    }
   </div>
 </section>
 }

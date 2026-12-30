@@ -14,6 +14,17 @@ const newMedicine = z.strictObject({
   status: status.default('active'),
 });
 
+const categoryName = z.strictObject({ name: requiredText('Enter a name.') });
+const categoryParams = z.strictObject({ categoryId: z.string().max(100) });
+
+export interface NewCategoryInput {
+  body: z.infer<typeof categoryName>;
+}
+
+export interface RenameCategoryInput extends NewCategoryInput {
+  params: z.infer<typeof categoryParams>;
+}
+
 export interface NewMedicineInput {
   body: z.infer<typeof newMedicine>;
 }
@@ -26,6 +37,18 @@ export function medicineRoutes(controller: MedicineController): Router {
     requireRight('add', 'medicine-master'),
     validate({ body: newMedicine }),
     controller.add,
+  );
+  router.post(
+    '/categories',
+    requireRight('add', 'medicine-master'),
+    validate({ body: categoryName }),
+    controller.addCategory,
+  );
+  router.put(
+    '/categories/:categoryId',
+    requireRight('edit', 'medicine-master'),
+    validate({ params: categoryParams, body: categoryName }),
+    controller.renameCategory,
   );
   return router;
 }

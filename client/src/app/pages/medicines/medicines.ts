@@ -7,8 +7,15 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { ApiService, Medicine, MedicineCategory, MedicineList } from '../../core/api.service';
+import {
+  Action,
+  ApiService,
+  Medicine,
+  MedicineCategory,
+  MedicineList,
+} from '../../core/api.service';
 import { CurrentSession } from '../../core/current-session.service';
+import { CategoryForm } from './category-form';
 import { MedicineForm } from './medicine-form';
 
 const byText = (a: string, b: string) => a.localeCompare(b);
@@ -30,7 +37,7 @@ const used = (values: string[]) => [...new Set(values.filter(Boolean))].sort(byT
 
 @Component({
   selector: 'app-medicines',
-  imports: [MedicineForm],
+  imports: [CategoryForm, MedicineForm],
   templateUrl: './medicines.html',
   styleUrl: './medicines.scss',
 })
@@ -66,14 +73,24 @@ export class Medicines {
   });
   /** The ids of the categories that are open. All start closed. */
   private readonly opened = signal<ReadonlySet<string>>(new Set());
-  protected readonly mayAdd = computed(
-    () => !!this.session.session()?.rights['medicine-master'].includes('add'),
-  );
+  protected readonly mayAdd = computed(() => this.may('add'));
+  protected readonly mayEdit = computed(() => this.may('edit'));
+  /** Whether the add-medicine popup is open. */
   protected readonly adding = signal(false);
+  /** What the category popup is for. Null while it is closed. */
+  protected readonly categoryTarget = signal<MedicineCategory | 'new' | null>(null);
   /** What was just done. */
   protected readonly done = signal<string | null>(null);
 
+  private may(action: Action): boolean {
+    return !!this.session.session()?.rights['medicine-master'].includes(action);
+  }
+
   constructor() {
+    this.load();
+  }
+
+  protected load(): void {
     // A failure to load is shown by the pop-up notice.
     this.api.medicines().subscribe({ next: (list) => this.list.set(list), error: () => undefined });
   }
@@ -96,19 +113,56 @@ export class Medicines {
   }
 
   protected added({ medicine, category }: { medicine: Medicine; category: MedicineCategory }) {
+    this.keep(category);
     this.list.update((list) => ({
-      categories: [...(list?.categories ?? []).filter((c) => c.id !== category.id), category],
+      categories: list?.categories ?? [],
       medicines: [...(list?.medicines ?? []), medicine],
     }));
     this.done.set(`${medicine.name} was added.`);
   }
 
+  /** Adds a category, or renames the one given. */
+  protected openCategoryForm(target: MedicineCategory | 'new'): void {
+    this.done.set(null);
+    this.categoryTarget.set(target);
+  }
+
+  protected categorySaved(category: MedicineCategory, what: 'added' | 'saved'): void {
+    this.keep(category);
+    this.done.set(`${category.name} was ${what}.`);
+  }
+
+  /** Puts the category in the list, in place of what was there for it. */
+  private keep(category: MedicineCategory): void {
+    this.list.update((list) => ({
+      categories: [...(list?.categories ?? []).filter((c) => c.id !== category.id), category],
+      medicines: list?.medicines ?? [],
+    }));
+  }
+
   /** Closes the popup, and gives the focus back to the button that opened it. */
   protected close(): void {
     this.adding.set(false);
+    this.focus('[data-add]');
+  }
+
+  protected closeCategory(): void {
+    const target = this.categoryTarget();
+    this.categoryTarget.set(null);
+    if (!target || target === 'new') this.focus('[data-add-category]');
+    // A renamed category may be gone, and its button with it.
+    else this.focus(`[data-rename="${target.id}"]`, '[data-add-category]');
+  }
+
+  /** Once the page is redrawn, focuses the first of these that is on it. */
+  private focus(...selectors: string[]): void {
     const host = this.host.nativeElement as HTMLElement;
-    afterNextRender(() => host.querySelector<HTMLElement>('[data-add]')?.focus(), {
-      injector: this.injector,
-    });
+    afterNextRender(
+      () => {
+        const found = selectors.map((selector) => host.querySelector<HTMLElement>(selector));
+        found.find((element) => element)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 }

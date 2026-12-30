@@ -1,4 +1,10 @@
-import { isSaved, type Entity } from './repository.js';
+import {
+  addUnlessRefused,
+  changeUnlessRefused,
+  isSaved,
+  type Entity,
+  type Refusing,
+} from './repository.js';
 import type { Store } from './json-store.js';
 
 export interface MedicineCategory {
@@ -7,6 +13,9 @@ export interface MedicineCategory {
   deleted: boolean;
   /** The id of the User who added it. */
   addedById: string;
+  /** When and by whom (an id) it was last changed. One never changed has neither. */
+  lastUpdatedAt?: string;
+  lastUpdatedById?: string;
 }
 
 export interface Medicine {
@@ -63,6 +72,37 @@ export const medicineRepository = (store: Pick<Store<Tables>, 'transaction'>) =>
       const medicine = await medicines.add({ ...result.medicine, categoryId: category.id });
       return { category, medicine };
     }),
+  /**
+   * Adds a category on its own, in one save with reading the others, deleted
+   * ones included.
+   */
+  addCategory: <Refusal extends Refusing>(
+    create: (all: Entity<MedicineCategory>[]) => MedicineCategory | Refusal,
+  ) =>
+    store.transaction((tx) =>
+      addUnlessRefused<MedicineCategory, Refusal>(
+        tx.repository<MedicineCategory>('medicineCategories'),
+        create,
+      ),
+    ),
+  /**
+   * Changes a category, deleted or not, in one save with reading the others.
+   * Undefined when there is no such category.
+   */
+  changeCategory: <Refusal extends Refusing>(
+    id: string,
+    change: (
+      category: Entity<MedicineCategory>,
+      all: Entity<MedicineCategory>[],
+    ) => Partial<MedicineCategory> | Refusal,
+  ) =>
+    store.transaction((tx) =>
+      changeUnlessRefused<MedicineCategory, Refusal>(
+        tx.repository<MedicineCategory>('medicineCategories'),
+        id,
+        change,
+      ),
+    ),
 });
 
 export type MedicineRepository = ReturnType<typeof medicineRepository>;

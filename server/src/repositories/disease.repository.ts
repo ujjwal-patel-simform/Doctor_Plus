@@ -1,4 +1,9 @@
-import { isSaved, type Entity, type Refusing } from './repository.js';
+import {
+  addUnlessRefused,
+  changeUnlessRefused,
+  type Entity,
+  type Refusing,
+} from './repository.js';
 import type { Store } from './json-store.js';
 
 export interface Disease {
@@ -24,11 +29,9 @@ export const diseaseRepository = (
    * nothing.
    */
   add: <Refusal extends Refusing>(create: (all: Entity<Disease>[]) => Disease | Refusal) =>
-    store.transaction(async (tx) => {
-      const repository = tx.repository<Disease>('diseases');
-      const result = create(await repository.list());
-      return isSaved<Disease>(result) ? repository.add(result) : result;
-    }),
+    store.transaction((tx) =>
+      addUnlessRefused<Disease, Refusal>(tx.repository<Disease>('diseases'), create),
+    ),
   /**
    * Reads and changes a Disease, deleted or not, in one step with reading the
    * others. `change` returns the fields to save, or a refusal, which is passed
@@ -38,14 +41,9 @@ export const diseaseRepository = (
     id: string,
     change: (disease: Entity<Disease>, all: Entity<Disease>[]) => Partial<Disease> | Refusal,
   ) =>
-    store.transaction(async (tx) => {
-      const repository = tx.repository<Disease>('diseases');
-      const all = await repository.list();
-      const disease = all.find((other) => other.id === id);
-      if (!disease) return undefined;
-      const result = change(disease, all);
-      return isSaved<Partial<Disease>>(result) ? repository.update(id, result) : result;
-    }),
+    store.transaction((tx) =>
+      changeUnlessRefused<Disease, Refusal>(tx.repository<Disease>('diseases'), id, change),
+    ),
 });
 
 export type DiseaseRepository = ReturnType<typeof diseaseRepository>;

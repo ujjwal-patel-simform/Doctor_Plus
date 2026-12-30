@@ -26,6 +26,10 @@ export type NewMedicine = Pick<
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** Category names are unique ignoring capitals, counting deleted ones. */
+const nameTaken = (others: MedicineCategory[], name: string) =>
+  others.some((other) => same(other.name, name));
+
 /** The stored spelling of a value that differs only in capitals, or the value. */
 const storedSpelling = (medicines: Medicine[], field: 'form' | 'drugClass', value: string) =>
   medicines.find((medicine) => same(medicine[field], value))?.[field] ?? value;
@@ -74,6 +78,32 @@ export const medicineService = (repository: MedicineRepository) => ({
       medicine: describeMedicine(result.medicine),
       category: describeCategory(result.category),
     };
+  },
+
+  /** Adds a category with no Medicines. The name must already be tidied. */
+  async addCategory(name: string, addedById: string) {
+    const result = await repository.addCategory<'category_exists'>((all) =>
+      nameTaken(all, name) ? 'category_exists' : { name, deleted: false, addedById },
+    );
+    return typeof result === 'string' ? result : describeCategory(result);
+  },
+
+  /**
+   * Renames a category that is not deleted. Its Medicines hold its id, so they
+   * stay under it. The name must already be tidied.
+   */
+  async renameCategory(id: string, name: string, editorId: string) {
+    const result = await repository.changeCategory<'category_exists' | 'not_found'>(
+      id,
+      (category, all) => {
+        if (category.deleted) return 'not_found';
+        const others = all.filter((other) => other.id !== id);
+        if (nameTaken(others, name)) return 'category_exists';
+        return { name, lastUpdatedAt: new Date().toISOString(), lastUpdatedById: editorId };
+      },
+    );
+    if (result === undefined) return 'not_found';
+    return typeof result === 'string' ? result : describeCategory(result);
   },
 });
 

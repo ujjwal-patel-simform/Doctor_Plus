@@ -23,6 +23,17 @@ async function signedIn(app: Express, username = 'meera') {
 
 const doctor = async () => signedIn(await appOn(await tempDir()));
 
+/** A Manager with only these actions on Medicine master. */
+async function managerWith(app: Express, actions: string[]) {
+  const admin = await signedIn(app, 'admin');
+  const { roles } = (await admin.get('/api/roles')).body as {
+    roles: { id: string; builtIn: string }[];
+  };
+  const { id } = roles.find((role) => role.builtIn === 'manager')!;
+  await admin.put(`/api/roles/${id}/rights/medicine-master`).send({ actions });
+  return signedIn(app, 'manager');
+}
+
 describe('Medicines', () => {
   it('start as an empty list', async () => {
     const response = await (await doctor()).get(URL);
@@ -198,15 +209,155 @@ describe('Medicines', () => {
 
   it('can be listed but not added with View alone', async () => {
     const app = await appOn(await tempDir());
-    const admin = await signedIn(app, 'admin');
-    const { roles } = (await admin.get('/api/roles')).body as {
-      roles: { id: string; builtIn: string }[];
-    };
-    const { id } = roles.find((role) => role.builtIn === 'manager')!;
-    await admin.put(`/api/roles/${id}/rights/medicine-master`).send({ actions: ['view'] });
-    const manager = await signedIn(app, 'manager');
+    const manager = await managerWith(app, ['view']);
 
     expect((await manager.get(URL)).status).toBe(200);
     expect((await manager.post(URL).send(CROCIN)).status).toBe(403);
+  });
+});
+
+const CATEGORIES = `${URL}/categories`;
+
+describe('Medicine categories', () => {
+  const addTo = async (agent: Awaited<ReturnType<typeof signedIn>>, name: string) =>
+    (await agent.post(CATEGORIES).send({ name })).body as { id: string; name: string };
+
+  it('are added on their own, with no Medicines, and listed', async () => {
+    const agent = await doctor();
+
+    const added = await agent.post(CATEGORIES).send({ name: '  Pain   Killer ' });
+
+    expect(added.status).toBe(201);
+    expect(added.body).toEqual({ id: expect.any(String), name: 'Pain Killer', deleted: false });
+    expect((await agent.get(URL)).body).toEqual({ categories: [added.body], medicines: [] });
+  });
+
+  it('are renamed, keeping their Medicines', async () => {
+    const agent = await doctor();
+    const { category, medicine } = (await agent.post(URL).send(CROCIN)).body;
+
+    const renamed = await agent.put(`${CATEGORIES}/${category.id}`).send({ name: ' Fever ' });
+
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toEqual({ ...category, name: 'Fever' });
+    expect((await agent.get(URL)).body).toEqual({
+      categories: [renamed.body],
+      medicines: [medicine],
+    });
+  });
+
+  it.each([
+    ['a missing', undefined, 'Enter a name.'],
+    ['a blank', '   ', 'Enter a name.'],
+    ['a long', 'a'.repeat(101), 'Use 100 characters or fewer.'],
+  ])('need a name, and refuse %s one', async (_, name, message) => {
+    const agent = await doctor();
+    const { id } = await addTo(agent, 'Fever');
+
+    const responses = [
+      await agent.post(CATEGORIES).send({ name }),
+      await agent.put(`${CATEGORIES}/${id}`).send({ name }),
+    ];
+
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+      expect(response.body.error.details).toEqual([{ field: 'body.name', message }]);
+    }
+    expect((await agent.get(URL)).body.categories).toMatchObject([{ name: 'Fever' }]);
+  });
+
+  it.each(['Pain Killer', ' PAIN   killer '])(
+    'cannot take the name of another, as "%s"',
+    async (name) => {
+      const agent = await doctor();
+      await addTo(agent, 'Pain Killer');
+      const { id } = await addTo(agent, 'Fever');
+
+      const responses = [
+        await agent.post(CATEGORIES).send({ name }),
+        await agent.put(`${CATEGORIES}/${id}`).send({ name }),
+      ];
+
+      for (const response of responses) {
+        expect(response.status).toBe(409);
+        expect(response.body).toEqual({
+          error: { code: 'category_exists', message: 'Category already exists.' },
+        });
+      }
+      const { categories } = (await agent.get(URL)).body;
+      expect(categories.map((c: { name: string }) => c.name)).toEqual(['Pain Killer', 'Fever']);
+    },
+  );
+
+  it('can have only the capitals of their own name changed', async () => {
+    const agent = await doctor();
+    const { id } = await addTo(agent, 'pain killer');
+
+    const renamed = await agent.put(`${CATEGORIES}/${id}`).send({ name: 'Pain Killer' });
+
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.name).toBe('Pain Killer');
+  });
+
+  it('cannot both be added by two quick requests', async () => {
+    const agent = await doctor();
+
+    const responses = await Promise.all([
+      agent.post(CATEGORIES).send({ name: 'Fever' }),
+      agent.post(CATEGORIES).send({ name: 'fever' }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+  });
+
+  it('cannot be renamed when there is none', async () => {
+    const response = await (await doctor()).put(`${CATEGORIES}/none`).send({ name: 'Fever' });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      error: { code: 'not_found', message: 'That category was not found.' },
+    });
+  });
+
+  it('record who added and last renamed them', async () => {
+    const dir = await tempDir();
+    const agent = await signedIn(await appOn(dir));
+    const userId = (await agent.get('/api/session')).body.id;
+    const { id } = await addTo(agent, 'Fever');
+
+    await agent.put(`${CATEGORIES}/${id}`).send({ name: 'Cold' });
+
+    const stored = JSON.parse(await readFile(join(dir, 'medicineCategories.json'), 'utf8'));
+    expect(stored).toEqual([
+      expect.objectContaining({
+        name: 'Cold',
+        addedById: userId,
+        lastUpdatedById: userId,
+        lastUpdatedAt: expect.any(String),
+      }),
+    ]);
+  });
+
+  it('need a session to add or rename', async () => {
+    const app = await appOn(await tempDir());
+
+    const added = await request(app).post(CATEGORIES).send({ name: 'Fever' });
+    const renamed = await request(app).put(`${CATEGORIES}/any`).send({ name: 'Fever' });
+
+    expect([added.status, renamed.status]).toEqual([401, 401]);
+  });
+
+  it.each([
+    ['add', 201, 403],
+    ['edit', 403, 200],
+  ])('follow the %s right on its own', async (action, adding, renaming) => {
+    const app = await appOn(await tempDir());
+    const { id } = await addTo(await signedIn(app), 'Fever');
+    const manager = await managerWith(app, ['view', action]);
+
+    const added = await manager.post(CATEGORIES).send({ name: 'Cold' });
+    const renamed = await manager.put(`${CATEGORIES}/${id}`).send({ name: 'Flu' });
+
+    expect([added.status, renamed.status]).toEqual([adding, renaming]);
   });
 });

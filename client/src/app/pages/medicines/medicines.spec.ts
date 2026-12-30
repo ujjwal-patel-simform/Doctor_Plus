@@ -88,6 +88,14 @@ describe('Medicine master page', () => {
         .map((row) => [...row.children].map((cell) => cell.textContent!.trim()));
     const button = (name: string) =>
       all<HTMLButtonElement>('button').find((b) => b.textContent!.trim() === name);
+    const labelled = (label: string) =>
+      element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? undefined;
+    /** Answers the reads of the list now waiting, and says how many there were. */
+    const reads = (body: object = list!) => {
+      const waiting = server.match({ method: 'GET', url: '/api/medicines' });
+      for (const request of waiting) request.flush(body);
+      return waiting.length;
+    };
     const field = (label: string) =>
       all<HTMLInputElement | HTMLSelectElement>('input, select').find((control) =>
         control.labels![0]!.textContent!.trim().startsWith(label),
@@ -107,7 +115,7 @@ describe('Medicine master page', () => {
     const sent = async () => {
       let found: ReturnType<typeof server.match> = [];
       await vi.waitFor(() => {
-        found = server.match((request) => request.method === 'POST');
+        found = server.match((request) => request.method !== 'GET');
         expect(found).toHaveLength(1);
       });
       return found[0]!;
@@ -122,7 +130,7 @@ describe('Medicine master page', () => {
 
     return {
       ...{ router, element, all, shows, text, links, categories, toggle, rows },
-      ...{ button, field, type, suggestions, openForm, save, sent, errorOf },
+      ...{ button, labelled, reads, field, type, suggestions, openForm, save, sent, errorOf },
     };
   }
 
@@ -362,5 +370,132 @@ describe('Medicine master page', () => {
     expect(app.field('Name').value).toBe('Cetzine');
     app.save();
     await app.sent();
+  });
+
+  /** Presses the button, and waits for the category popup. */
+  const openCategoryForm = async (app: Page, name: string) => {
+    await app.shows(() => expect(app.button(name) ?? app.labelled(name)).toBeDefined());
+    (app.button(name) ?? app.labelled(name))!.click();
+    await app.shows(() => expect(app.element.querySelector('dialog form')).not.toBeNull());
+  };
+  const saveCategory = (app: Page) => app.button('Save category')!.click();
+
+  it.each([
+    [['view'], false, false],
+    [['view', 'add'], true, false],
+    [['view', 'edit'], false, true],
+  ] as [Action[], boolean, boolean][])(
+    'offers Add category and Rename by right, with %s',
+    async (rights, adds, renames) => {
+      const app = await open('/medicine-master', rights);
+
+      await app.shows(() => expect(app.categories()).toHaveLength(2));
+      expect(!!app.button('Add category')).toBe(adds);
+      expect(!!app.labelled('Rename Pain Killer')).toBe(renames);
+    },
+  );
+
+  it('says when a category has no Medicines', async () => {
+    const app = await open('/medicine-master', ['view'], {
+      categories: [category('Fever')],
+      medicines: [],
+    });
+
+    await openCategory(app, 'Fever');
+
+    expect(app.categories()).toEqual(['Fever 0 medicines']);
+    expect(app.element.textContent).toContain('No medicines in this category.');
+    expect(app.element.textContent).not.toContain('No medicines yet.');
+    expect(app.element.querySelector('table')).toBeNull();
+  });
+
+  it('adds a category, and says so', async () => {
+    const app = await open();
+    await openCategoryForm(app, 'Add category');
+    expect(app.text('dialog h2')).toBe('Add a category');
+    app.type('Name', 'Allergy');
+
+    saveCategory(app);
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.url).toBe('/api/medicines/categories');
+    expect(request.request.body).toEqual({ name: 'Allergy' });
+    request.flush(category('Allergy'));
+    await app.shows(() => {
+      expect(app.element.querySelector('dialog')).toBeNull();
+      expect(app.categories()[0]).toBe('Allergy 0 medicines');
+      expect(app.text('[role="status"].done')).toBe('Allergy was added.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add category')));
+  });
+
+  it('renames a category, which takes its new place with its Medicines', async () => {
+    const app = await open('/medicine-master', ['view', 'edit']);
+    await openCategoryForm(app, 'Rename Pain Killer');
+    expect(app.text('dialog h2')).toBe('Rename category');
+    expect(app.field('Name').value).toBe('Pain Killer');
+    app.type('Name', 'Aches');
+
+    saveCategory(app);
+    const request = await app.sent();
+
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.url).toBe('/api/medicines/categories/Pain%20Killer');
+    expect(request.request.body).toEqual({ name: 'Aches' });
+    request.flush({ ...category('Pain Killer'), name: 'Aches' });
+    await app.shows(() => {
+      expect(app.categories()).toEqual(['Aches 3 medicines', 'antibiotics 1 medicine']);
+      expect(app.text('[role="status"].done')).toBe('Aches was saved.');
+    });
+    await app.shows(() => expect(document.activeElement).toBe(app.labelled('Rename Aches')));
+  });
+
+  it('can close the category popup without saving, and gives the focus back', async () => {
+    const app = await open('/medicine-master', ['view', 'edit']);
+    await openCategoryForm(app, 'Rename antibiotics');
+
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(app.element.querySelector('dialog')).toBeNull());
+    await app.shows(() => expect(document.activeElement).toBe(app.labelled('Rename antibiotics')));
+  });
+
+  it.each([
+    [409, { code: 'category_exists', message: 'Category already exists.' }, true],
+    [404, { code: 'not_found', message: 'That category was not found.' }, true],
+    [400, { details: [{ field: 'body.name', message: 'Enter a name.' }] }, false],
+  ])(
+    'says in the category popup about a %s refusal, keeping what was typed',
+    async (status, error, stale) => {
+      const app = await open('/medicine-master', ['view', 'edit']);
+      await openCategoryForm(app, 'Rename antibiotics');
+      app.type('Name', 'Pain Killer');
+
+      saveCategory(app);
+      const request = await app.sent();
+      request.flush({ error }, { status, statusText: 'Refused' });
+
+      // A stale list is read again.
+      expect(app.reads()).toBe(stale ? 1 : 0);
+      const message = 'details' in error ? error.details![0]!.message : error.message;
+      await app.shows(() => expect(app.text('dialog [role="alert"]')).toBe(message));
+      expect(app.field('Name').value).toBe('Pain Killer');
+    },
+  );
+
+  it('keeps the focus on the page when the category being renamed is gone', async () => {
+    const app = await open('/medicine-master', ['view', 'add', 'edit']);
+    await openCategoryForm(app, 'Rename antibiotics');
+
+    saveCategory(app);
+    const request = await app.sent();
+    const error = { code: 'not_found', message: 'That category was not found.' };
+    request.flush({ error }, { status: 404, statusText: 'Not Found' });
+    app.reads({ ...LIST, categories: [category('Pain Killer')] });
+    await app.shows(() => expect(app.categories()).toHaveLength(1));
+    app.button('Cancel')!.click();
+
+    await app.shows(() => expect(document.activeElement).toBe(app.button('Add category')));
   });
 });

@@ -1,0 +1,42 @@
+<!-- A click outside does nothing, so that what was typed is not lost by accident. -->
+<!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -- a dialog takes the focus -->
+<dialog
+  #dialog
+  aria-labelledby="category-form"
+  (keydown.escape)="$event.preventDefault(); close()"
+  (cancel)="$event.preventDefault(); close()"
+>
+  <header>
+    <h2 id="category-form">{{ category() ? 'Rename category' : 'Add a category' }}</h2>
+    <button type="button" class="btn" aria-label="Close" [disabled]="saving()" (click)="close()">
+      ✕
+    </button>
+  </header>
+  <!-- The server checks the name, so that its message is beside it. -->
+  <form novalidate aria-labelledby="category-form" (submit)="save($event)">
+    <div class="fields">
+      <div>
+        <label for="category-name">Name</label>
+        <input
+          id="category-name"
+          name="name"
+          [value]="category()?.name ?? ''"
+          autocomplete="off"
+          [attr.aria-invalid]="errors().name ? 'true' : null"
+          [attr.aria-describedby]="errors().name ? 'category-name-error' : null"
+        />
+        @if (errors().name; as message) {
+        <p id="category-name-error" class="error" role="alert">{{ message }}</p>
+        }
+      </div>
+      @if (errors().whole; as message) {
+      <p class="error" role="alert">{{ message }}</p>
+      }
+    </div>
+    <!-- Outside the part that scrolls, so that these are always in view. -->
+    <div class="actions">
+      <button type="submit" class="btn save" [disabled]="saving()">Save category</button>
+      <button type="button" class="btn" [disabled]="saving()" (click)="close()">Cancel</button>
+    </div>
+  </form>
+</dialog>
