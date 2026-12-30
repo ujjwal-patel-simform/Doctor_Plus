@@ -62,10 +62,7 @@ export class Medicines {
   protected readonly list = signal<MedicineList | null>(null);
   /** The categories that are not deleted, each with its Medicines that are not. */
   protected readonly tree = computed(() => {
-    const { categories, medicines } = this.list() ?? {
-      categories: [],
-      medicines: [],
-    };
+    const { categories, medicines } = this.list() ?? { categories: [], medicines: [] };
     return categories
       .filter((category) => !category.deleted)
       .sort((a, b) => byText(a.name, b.name))
@@ -83,10 +80,7 @@ export class Medicines {
   );
   /** The deleted Medicines, each with its category. */
   protected readonly deleted = computed(() => {
-    const { categories, medicines } = this.list() ?? {
-      categories: [],
-      medicines: [],
-    };
+    const { categories, medicines } = this.list() ?? { categories: [], medicines: [] };
     return medicines
       .filter((medicine) => medicine.deleted)
       .sort(byNameThenStrength)
@@ -159,10 +153,7 @@ export class Medicines {
 
   protected load(): void {
     // A failure to load is shown by the pop-up notice.
-    this.api.medicines().subscribe({
-      next: (list) => this.list.set(list),
-      error: () => undefined,
-    });
+    this.api.medicines().subscribe({ next: (list) => this.list.set(list), error: () => undefined });
   }
 
   protected searchFor(value: string): void {

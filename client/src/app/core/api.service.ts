@@ -146,9 +146,7 @@ export interface SavedMedicine {
 }
 
 /** As a new Medicine, but a category that was not changed is left out, and kept. */
-export type MedicineEdit = Omit<NewMedicine, 'category'> & {
-  category?: string;
-};
+export type MedicineEdit = Omit<NewMedicine, 'category'> & { category?: string };
 
 export interface Health {
   status: 'ok' | 'degraded';
@@ -160,9 +158,7 @@ export const SESSION_URL = '/api/session';
 
 /** Set on a request whose failure the page shows itself, so no pop-up is needed. */
 export const SHOWN_BY_CALLER = new HttpContextToken(() => false);
-const shownByCaller = () => ({
-  context: new HttpContext().set(SHOWN_BY_CALLER, true),
-});
+const shownByCaller = () => ({ context: new HttpContext().set(SHOWN_BY_CALLER, true) });
 
 /** Every call to the API goes through here. */
 @Injectable({ providedIn: 'root' })
@@ -202,9 +198,7 @@ export class ApiService {
 
   /** Replaces the four actions of one Role and Module. */
   setRights(roleId: string, module: Module, actions: Action[]): Observable<Role> {
-    return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, {
-      actions,
-    });
+    return this.http.put<Role>(`/api/roles/${roleId}/rights/${module}`, { actions });
   }
 
   users(): Observable<{ users: User[] }> {

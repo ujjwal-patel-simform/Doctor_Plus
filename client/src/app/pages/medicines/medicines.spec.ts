@@ -973,11 +973,7 @@ describe('Medicine master page', () => {
 
   it.each([
     ['Delete Fever category', 'Delete category', 'Delete Fever? Its record is kept'],
-    [
-      'Restore Zinc category',
-      'Restore category',
-      'Restore Zinc? Its deleted medicines stay deleted.',
-    ],
+    ['Restore Zinc category', 'Restore category', 'Restore Zinc? Its deleted medicines stay deleted.'],
   ])('asks before %s, and cancelling changes nothing', async (label, heading, text) => {
     const app = await emptied();
 
@@ -1073,10 +1069,7 @@ describe('Medicine master page', () => {
     fill(app);
 
     app.save();
-    const error = {
-      code: 'category_deleted',
-      message: 'This category was deleted.',
-    };
+    const error = { code: 'category_deleted', message: 'This category was deleted.' };
     (await app.sent()).flush({ error }, { status: 409, statusText: 'Conflict' });
 
     expect(app.reads()).toBe(1);
