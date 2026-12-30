@@ -11,7 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { ApiService, Disease, NewDisease } from '../../core/api.service';
-import { codeOf, detailsOf, diseaseOf, messageFor } from '../../core/error.interceptor';
+import { codeOf, diseaseOf, messageFor, errorsByField } from '../../core/error.interceptor';
 
 /** What is wrong with each field, and with the form as a whole. */
 type Errors = Partial<Record<keyof NewDisease | 'form', string>>;
@@ -26,12 +26,7 @@ const DELETED_NAME_REFUSALS = new Set<unknown>([
 function errorsIn(error: HttpErrorResponse): Errors {
   const code = codeOf(error);
   if (code === 'disease_exists' || DELETED_NAME_REFUSALS.has(code)) return { name: messageFor(error) };
-  const errors: Errors = {};
-  for (const detail of detailsOf(error)) {
-    // The first message for a field is the one to act on.
-    errors[detail.field.replace('body.', '') as keyof NewDisease] ??= detail.message;
-  }
-  return Object.keys(errors).length ? errors : { form: messageFor(error) };
+  return errorsByField(error, 'form');
 }
 
 /** The popup that adds a Disease, or edits one. */

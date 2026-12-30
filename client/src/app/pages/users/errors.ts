@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { NewUser } from '../../core/api.service';
-import { codeOf, detailsOf, messageFor } from '../../core/error.interceptor';
+import { codeOf, messageFor, errorsByField } from '../../core/error.interceptor';
 
 type Field = keyof NewUser;
 
@@ -26,10 +26,5 @@ export type Errors = Partial<Record<Field | 'logo' | 'form', string>>;
 export function errorsIn(error: HttpErrorResponse): Errors {
   const field = REFUSED_FIELDS.get(codeOf(error));
   if (field) return { [field]: messageFor(error) };
-  const errors: Errors = {};
-  for (const detail of detailsOf(error)) {
-    // The first message for a field is the one to act on.
-    errors[detail.field.replace('body.', '') as Field] ??= detail.message;
-  }
-  return Object.keys(errors).length ? errors : { form: messageFor(error) };
+  return errorsByField(error, 'form');
 }

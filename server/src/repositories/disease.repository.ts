@@ -1,4 +1,4 @@
-import type { Entity } from './repository.js';
+import { isSaved, type Entity, type Refusing } from './repository.js';
 import type { Store } from './json-store.js';
 
 export interface Disease {
@@ -13,13 +13,6 @@ export interface Disease {
   lastUpdatedAt?: string;
   lastUpdatedById?: string;
 }
-
-/** Why nothing is saved: a code, or a code with what goes with it. */
-type Refusing = string | { refusal: string };
-
-/** Whether this is a record, or the fields of one, and not a refusal. */
-export const isSaved = <Saved extends object>(result: Saved | Refusing): result is Saved =>
-  typeof result !== 'string' && !('refusal' in result);
 
 export const diseaseRepository = (
   store: Pick<Store<'diseases'>, 'repository' | 'transaction'>,

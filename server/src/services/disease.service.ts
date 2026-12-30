@@ -1,9 +1,5 @@
-import type { Entity } from '../repositories/repository.js';
-import {
-  isSaved,
-  type Disease,
-  type DiseaseRepository,
-} from '../repositories/disease.repository.js';
+import { isSaved, type Entity } from '../repositories/repository.js';
+import type { Disease, DiseaseRepository } from '../repositories/disease.repository.js';
 
 /** A Disease as callers see it. Who added it is recorded, not shown. */
 function describe(disease: Entity<Disease>) {

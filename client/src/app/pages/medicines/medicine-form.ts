@@ -11,19 +11,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { ApiService, Medicine, MedicineCategory, NewMedicine } from '../../core/api.service';
-import { codeOf, detailsOf, messageFor } from '../../core/error.interceptor';
+import { codeOf, messageFor, errorsByField } from '../../core/error.interceptor';
 
 /** What is wrong with each field, and with the form as a whole. */
 type Errors = Partial<Record<keyof NewMedicine | 'whole', string>>;
 
 function errorsIn(error: HttpErrorResponse): Errors {
   if (codeOf(error) === 'medicine_exists') return { name: messageFor(error) };
-  const errors: Errors = {};
-  for (const detail of detailsOf(error)) {
-    // The first message for a field is the one to act on.
-    errors[detail.field.replace('body.', '') as keyof NewMedicine] ??= detail.message;
-  }
-  return Object.keys(errors).length ? errors : { whole: messageFor(error) };
+  return errorsByField(error, 'whole');
 }
 
 /** The popup that adds a Medicine. */

@@ -1,6 +1,5 @@
-import type { Entity } from './repository.js';
+import { isSaved, type Entity } from './repository.js';
 import type { Store } from './json-store.js';
-import { isSaved } from './disease.repository.js';
 
 export interface MedicineCategory {
   name: string;

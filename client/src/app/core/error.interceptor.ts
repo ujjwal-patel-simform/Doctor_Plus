@@ -53,6 +53,23 @@ export function detailsOf(error: HttpErrorResponse): { field: string; message: s
   return apiError(error)?.details ?? [];
 }
 
+/**
+ * What the server found wrong with each field. When it names none, its message
+ * is about the form as a whole, and is given as `whole`.
+ */
+export function errorsByField<Field extends string>(
+  error: HttpErrorResponse,
+  whole: Field,
+): Partial<Record<Field, string>> {
+  const errors: Partial<Record<Field, string>> = {};
+  for (const detail of detailsOf(error)) {
+    // The first message for a field is the one to act on.
+    errors[detail.field.replace('body.', '') as Field] ??= detail.message;
+  }
+  if (Object.keys(errors).length) return errors;
+  return { [whole]: messageFor(error) } as Partial<Record<Field, string>>;
+}
+
 /** The record a refusal is about, when the server sends it. */
 export function diseaseOf(error: HttpErrorResponse): Disease | null {
   return apiError(error)?.disease ?? null;
